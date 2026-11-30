@@ -19,12 +19,13 @@ Column {
   readonly property var nextLine: routing ? routing.next : null
   readonly property var switchLine: routing ? routing.switchPoint : null
   readonly property var warningLine: routing ? routing.warning : null
+  readonly property string nextTooltip: "omp ranks again for each request: a model with its own limit or one that needs a higher plan, or a fast tier, can go to another account."
   readonly property string switchTooltip: "Running sessions keep their account while active."
 
   // The lines that have something to say, in slot order: next, switch point, warning. Slots fill from the top.
   readonly property var entries: {
     var list = []
-    if (nextLine) list.push({ text: nextLine.text, tooltip: nextLine.tooltip, dim: false })
+    if (nextLine) list.push({ text: nextLine.text, tooltip: nextLine.tooltip + "\n" + nextTooltip, dim: false })
     if (switchLine) list.push({ text: switchLine.text, tooltip: switchLine.tooltip + "\n" + switchTooltip, dim: true })
     if (warningLine) list.push({ text: warningLine.text, tooltip: warningLine.tooltip, dim: false })
     return list

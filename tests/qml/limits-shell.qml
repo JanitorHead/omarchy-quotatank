@@ -339,6 +339,8 @@ ShellRoot {
     check(find(ompPair, "ompRoutingHeading").text === "OMP ROUTING", "the block has its heading")
     check(find(ompPair, "ompRoutingLine-0").text === "Next session: Work · first in omp's order.",
       "omp's next account and why: " + find(ompPair, "ompRoutingLine-0").text)
+    check(find(ompPair, "ompRoutingLine-0").line.tooltip === "Next session: Work · first in omp's order.\nomp ranks again for each request: a model with its own limit or one that needs a higher plan, or a fast tier, can go to another account.",
+      "the next account's tooltip says omp ranks per request: " + find(ompPair, "ompRoutingLine-0").line.tooltip)
     check(find(ompPair, "ompRoutingLine-1").text === " " && find(ompPair, "ompRoutingLine-2").text === " ",
       "stored order gives no switch point or warning")
     check(find(ompDrain, "ompRoutingLine-1").text === "New sessions move to Work when Personal reaches about 65%.",

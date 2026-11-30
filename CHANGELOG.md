@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- **OMP ROUTING says when omp may pick another account.** The next account's tooltip adds that omp ranks again for each request: a model with its own limit or one that needs a higher plan, or a fast tier, can go to another account. omp declined to report one next account per provider (can1357/oh-my-pi#19144), so Quotatank keeps mirroring its ranking.
+
 ## 3.2.0
 
 Quotatank 3.2.0 shows which omp account comes next and why, when each subscription ends and what each limit leaves over, and can pool a provider's accounts into one chip.

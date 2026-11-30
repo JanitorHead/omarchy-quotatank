@@ -3861,9 +3861,10 @@ function accountState(provider, options) {
   }
 }
 
-// omp's replica of its own account ranking (omp 18.18.8, rank.ts): which account omp would pick next in
-// "Used together · omp". This goes once omp reports its next account (can1357/oh-my-pi#19144). Empty
-// outside omp mode and in a proxy pool: no candidates.
+// A replica of omp's account ranking (omp 18.18.8, rank.ts) on the limits every model shares: which account omp
+// would pick for a new session in "Used together · omp". omp ranks again for each request (model limits, plan,
+// service tier) and reports no provider-wide pick (can1357/oh-my-pi#19144, declined). Empty outside omp mode and
+// in a proxy pool: no candidates.
 function ompRankedFor(provider, mode, nowSeconds) {
   if (mode !== "together" || proxyPool(provider)) return []
   return ompRanked(provider, nowSeconds)
