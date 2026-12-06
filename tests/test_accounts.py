@@ -251,7 +251,7 @@ class ClaudeLoginTests(ClaudeTestCase):
         self.report(None, 12)
         self.report(work, 64)
         opened: list[str] = []
-        real_io_open, real_os_open = io.open, os.open
+        real_io_open, real_os_open, real_path_open = io.open, os.open, Path.open
 
         def tracked_io_open(file, *args, **kwargs):
             if not isinstance(file, int):
@@ -262,8 +262,13 @@ class ClaudeLoginTests(ClaudeTestCase):
             opened.append(os.fspath(path))
             return real_os_open(path, *args, **kwargs)
 
+        # Python 3.10's Path.open keeps its own reference to io.open.
+        def tracked_path_open(path, *args, **kwargs):
+            opened.append(os.fspath(path))
+            return real_path_open(path, *args, **kwargs)
+
         with mock.patch("io.open", tracked_io_open), mock.patch("builtins.open", tracked_io_open), \
-                mock.patch("os.open", tracked_os_open):
+                mock.patch("os.open", tracked_os_open), mock.patch.object(Path, "open", tracked_path_open):
             result = usage.fetch_claude_accounts(5)
         self.assertEqual([account["status"] for account in result["accounts"]], ["ok", "ok"])
         self.assertIn(str(work / ".claude.json"), opened)
