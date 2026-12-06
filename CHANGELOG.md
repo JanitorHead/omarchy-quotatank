@@ -4,6 +4,14 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 3.3.1
+
+Quotatank 3.3.1 brings the README's images up to 3.3.0; the widget is unchanged from 3.3.0.
+
+### Fixed
+
+- **README images match 3.3.0.** Settings shows Claude Code's card with its status line's last report. Sources shows the accounts read here, on another computer and through CLIProxyAPI as Codex accounts, since the proxy no longer reads Claude. Work's banked resets say to apply them in omp; they showed an Apply button, which 3.3.0 removed for Claude.
+
 ## 3.3.0
 
 Quotatank 3.3.0 reads Claude's limits from Claude Code's own status line, and sends Anthropic nothing.
