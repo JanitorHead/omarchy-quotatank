@@ -46,10 +46,10 @@ from xml.etree import ElementTree
 sys.dont_write_bytecode = True
 
 from quotatank_common import (
-    FOREIGN_LOCAL_SERVER, OMP_PROVIDERS, PLAIN_HTTP_SECRET, SECRET_LOOKUP_SECONDS, ForeignLocalServer,
-    atomic_write_json, clean_message, config_folder, foreign_local_server, omp_account_id,
-    open_private_directory, open_tcp, move_legacy_folders, opencode_data_root, opencode_database_path,
-    read_capped, secret_opener, state_folder,
+    CLAUDE_STATUS_FOLDER, FOREIGN_LOCAL_SERVER, OMP_PROVIDERS, PLAIN_HTTP_SECRET, SECRET_LOOKUP_SECONDS,
+    ForeignLocalServer, atomic_write_json, claude_status_record_name, clean_message, config_folder,
+    foreign_local_server, omp_account_id, open_private_directory, open_tcp, move_legacy_folders, opencode_data_root,
+    opencode_database_path, read_capped, secret_opener, state_folder,
 )
 import quotatank_remote
 
@@ -209,8 +209,9 @@ MAX_CODEX_RPC_LINE_BYTES = 2 * 1024 * 1024
 CODEX_RPC_READ_BYTES = 64 * 1024
 MAX_CLIPROXY_ACCOUNTS = 32
 MAX_CLIPROXY_PROVIDERS = 32
-# Managed account types whose quota CLIProxyAPI can look up; other providers are listed as unsupported.
-CLIPROXY_QUOTA_PROVIDERS = ("claude", "codex", "kimi", "antigravity")
+# Managed account types whose quota CLIProxyAPI can look up; other providers are listed as unsupported. Claude is not
+# one: only Claude Code may read a Claude subscription's limits, so Quotatank reads them from its status line.
+CLIPROXY_QUOTA_PROVIDERS = ("codex", "kimi", "antigravity")
 
 
 class ProviderFailure(Exception):
@@ -466,53 +467,59 @@ def make_window(
 
 
 # ---------------------------------------------------------------- Claude
+# Claude's limits come from what Claude Code reports to its status line (code.claude.com/docs/en/statusline), which
+# claude-statusline.py records once the user adds it as Claude Code's `statusLine` command, and from omp. Anthropic
+# keeps subscription sign-ins to its own apps, so Quotatank sends no request to Anthropic and never opens Claude
+# Code's credentials.
+
+CLAUDE_STATUS_HOOK = "claude-statusline.py"
+CLAUDE_STATUS_SCHEMA_VERSION = 1
+CLAUDE_STATUS_SOURCE = "Claude Code status line"
+# A record older than this says what Claude Code last saw, not what the account has now: the reading is stale.
+CLAUDE_STATUS_FRESH_SECONDS = 30 * 60
+# Claude Code's account file also holds its history per project, which grows large.
+MAX_CLAUDE_ACCOUNT_FILE_BYTES = 32 * 1024 * 1024
+MAX_CLAUDE_SETTINGS_BYTES = 1024 * 1024
+MAX_CLAUDE_STATUS_RECORD_BYTES = 64 * 1024
+MAX_CLAUDE_EMAIL_CHARS = 254
+MAX_CLAUDE_PLAN_CHARS = 40
+MAX_STATUS_LINE_COMMAND_CHARS = 4096
+# The status line's own keys Settings keeps when it adds the hook, with the values Claude Code takes.
+STATUS_LINE_EXTRA_KEYS = {"padding": int, "refreshInterval": int, "hideVimModeIndicator": bool}
+# The status line's two limits as rows: `rate_limits` key, row id, label, length.
+CLAUDE_STATUS_WINDOWS = (("five_hour", "session", "5-hour limit", FIVE_HOURS),
+                         ("seven_day", "weekly", "Weekly limit", SEVEN_DAYS))
+CLAUDE_AUTH_STATUS_SECONDS = 10.0
+# The sign-ins whose sessions have subscription limits (`claude auth status` authMethod): a Claude.ai login, or a
+# token from `claude setup-token`. API keys and cloud providers have none.
+CLAUDE_SUBSCRIPTION_SIGN_INS = ("claude.ai", "oauth_token")
 
 
-def claude_plan(login: dict[str, Any]) -> str:
-    tier = str(login.get("rateLimitTier") or "")
-    match = re.search(r"max_(\d+x)", tier, re.IGNORECASE)
-    if match:
-        return "Claude Max " + match.group(1)
-    subscription = str(login.get("subscriptionType") or "").strip()
-    if subscription:
-        return "Claude " + subscription.replace("_", " ").title()
+def claude_plan(account: dict[str, Any]) -> str:
+    """The plan Claude Code's account record names: its display name ("Claude Max"), else the Max tier of its rate
+    limit ("Claude Max 20x"), else nothing."""
+    name = clean_message(account.get("planDisplayName"))[:MAX_CLAUDE_PLAN_CHARS].strip()
+    if name:
+        return name if name.casefold().startswith("claude") else "Claude " + name
+    for key in ("organizationRateLimitTier", "userRateLimitTier"):
+        match = re.search(r"max_(\d+x)", str(account.get(key) or ""), re.IGNORECASE)
+        if match:
+            return "Claude Max " + match.group(1)
     return ""
 
 
-def claude_scope_name(entry: dict[str, Any]) -> str:
-    scope = entry.get("scope")
-    if not isinstance(scope, dict):
-        return ""
-    for key in ("model", "surface"):
-        value = scope.get(key)
-        if isinstance(value, dict):
-            label = value.get("display_name") or value.get("name") or value.get("id")
-        else:
-            label = value
-        if isinstance(label, str) and label.strip():
-            return label.strip()
-    return ""
+def claude_account_subscription(account: dict[str, Any]) -> dict[str, Any] | None:
+    """Claude's own word on the subscription, as Claude Code saved it from Claude's profile: it has ended only on the
+    free plan, since a canceled paid plan still runs to the end of its period and no end date is given. None when the
+    record names no organization type."""
+    organization_type = account.get("organizationType")
+    if not isinstance(organization_type, str) or not organization_type:
+        return None
+    return {"source": "provider", "ended": organization_type == "claude_free"}
 
 
-# Banked resets: resets of the 5-hour and weekly limits that Anthropic grants (for a launch, say) and that the
-# account spends when it chooses. Its `cedar_ember` program lists them in the usage answer asked with
-# `cedar_ember=1`, and only to Claude Code: to another User-Agent the account reads `eligible: false` with
-# `ineligible_reason: "surface"`, so this reader identifies as Claude Code does, as omp does too. omp also adds
-# `skip_spend=1`, which would drop the extra-usage figures this reader shows, so it is left out.
-CLAUDE_CODE_USER_AGENT = "claude-cli/2.1.302 (external, cli)"
-CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1"
-CLAUDE_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile"
-CLAUDE_RESET_PROGRAM = "cedar_ember"
-CLAUDE_GRANT_ID = re.compile(r"[a-z0-9_-]{1,80}")
-MAX_CLAUDE_GRANTS = 16
-
-
-def claude_headers(access_token: str) -> dict[str, str]:
-    return {"Authorization": "Bearer " + access_token, "anthropic-beta": "oauth-2025-04-20",
-            "Accept": "application/json", "User-Agent": CLAUDE_CODE_USER_AGENT}
-
-
-# `seven_day_overage_included` is the Fable weekly meter (Claude Code labels it "Fable limit").
+# omp names the Claude limits a banked reset clears; these are the rows' names for them. `seven_day_overage_included`
+# is the Fable weekly meter (Claude Code labels it "Fable limit").
 CLAUDE_LIMIT_NAMES = {"five_hour": "5-hour", "seven_day": "weekly", "seven_day_opus": "Opus weekly",
                       "seven_day_sonnet": "Sonnet weekly", "seven_day_overage_included": "Fable weekly"}
 # omp writes its Claude scopes as `anthropic:` ids (claude-reset.ts normalization).
@@ -541,229 +548,138 @@ def reset_later_groups(waiting: list[tuple[int, list[str], float | None]]) -> li
     return sorted(groups.values(), key=lambda group: (group["expiresAt"] is None, group["expiresAt"] or 0))
 
 
-def claude_grant(raw: Any) -> dict[str, Any] | None:
-    """One banked-reset grant, or None when any field it is spent by is malformed."""
-    if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not CLAUDE_GRANT_ID.fullmatch(raw["id"]):
-        return None
-    left = raw.get("resets_left")
-    clears = raw.get("clears", [])
-    if type(left) is not int or left < 0 or not isinstance(clears, list) or not all(isinstance(scope, str) for scope in clears):
-        return None
-    flags = {name: raw.get(name, default) for name, default in
-             (("paused", False), ("usable_now", False), ("use_requires_limit", True))}
-    if not all(isinstance(value, bool) for value in flags.values()):
-        return None
-    label = raw.get("label")
-    return {"id": raw["id"], "label": clean_message(label) if isinstance(label, str) else "", "left": left,
-            "grantedAt": epoch_seconds(raw.get("starts_at")), "expiresAt": epoch_seconds(raw.get("ends_at")),
-            "clears": clears[:8], "paused": flags["paused"], "usableNow": flags["usable_now"],
-            "requiresLimit": flags["use_requires_limit"]}
-
-
-def claude_banked_resets(payload: Any, now: float | None = None) -> dict[str, Any] | None:
-    """The banked resets in a usage answer asked with `cedar_ember=1`, or None when it has none to tell (no such
-    program for the account, a client Claude does not offer them to, or a malformed list).
-
-    `available` counts the resets left in grants that have not expired. Claude spends one grant at a time,
-    `next_grant_id`: `next` is that grant, `usable` whether it can be spent now (as omp decides: the account is
-    eligible, no cooldown runs, and the grant is usable now, not paused, not expired and not used up) and
-    `reason` why not: "ineligible", "cooldown", "paused", "limit" (it waits for a limit to be reached) or
-    "unavailable"."""
-    status = payload.get(CLAUDE_RESET_PROGRAM) if isinstance(payload, dict) else None
-    if not isinstance(status, dict) or not isinstance(status.get("eligible"), bool) or not status["eligible"]:
-        return None
-    raw_grants = status.get("grants") if status.get("grants") is not None else []
-    if not isinstance(raw_grants, list):
-        return None
-    now = time.time() if now is None else now
-    grants = [grant for grant in map(claude_grant, raw_grants[:MAX_CLAUDE_GRANTS]) if grant is not None]
-    live = [grant for grant in grants if grant["expiresAt"] is None or grant["expiresAt"] > now]
-    following = next((grant for grant in live if grant["id"] == status.get("next_grant_id")), None)
-    cooldown = epoch_seconds(status.get("cooldown_until"))
-    if following is None or following["left"] == 0:
-        reason = "unavailable"
-    elif cooldown is not None and cooldown > now:
-        reason = "cooldown"
-    elif following["paused"]:
-        reason = "paused"
-    elif not following["usableNow"]:
-        reason = "limit" if following["requiresLimit"] and status.get("at_limit") is not True else "unavailable"
-    else:
-        reason = ""
-    usable_now = following["left"] if reason == "" else 0
-    waiting = [(grant["left"], reset_clear_names(grant["clears"]), grant["expiresAt"])
-               for grant in live if grant is not following or reason != ""]
-    return {"available": sum(grant["left"] for grant in live), "next": following, "usable": reason == "",
-            "reason": reason, "usableNow": usable_now, "usableExpiresAt": following["expiresAt"] if reason == "" else None,
-            "clears": reset_clear_names(following["clears"]) if reason == "" else [],
-            "laterGroups": reset_later_groups(waiting)}
-
-
-def claude_reset_credits(resets: dict[str, Any] | None, credits: dict[str, Any] | None) -> dict[str, Any] | None:
-    """`credits` with the banked-reset fields of `resets` (backend contract, `credits`): only while the account
-    has a reset to spend, so an account without one shows nothing new."""
-    if resets is None or resets["available"] <= 0:
-        return credits
-    following = resets["next"]
-    credits = credits or {"label": "Banked resets", "currency": "", "used": None, "limit": None, "remaining": None,
-                          "total": None, "unlimited": False}
-    return {**credits, "resetCreditsAvailable": resets["available"],
-            "resetCreditsExpiresAt": following["expiresAt"] if following else None,
-            "resetCreditsUsable": resets["usable"], "resetCreditsReason": resets["reason"],
-            "resetCreditsUsableNow": resets["usableNow"], "resetCreditsLater": resets["available"] - resets["usableNow"],
-            "resetCreditsLaterGroups": resets["laterGroups"],
-            "resetCreditsUsableExpiresAt": resets["usableExpiresAt"], "resetCreditsClears": resets["clears"]}
-
-
-def parse_claude_usage(payload: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    if not isinstance(payload, dict):
-        raise ProviderFailure("malformed", "Claude returned an unexpected usage payload.")
-
-    structured = payload.get("limits")
-
-    def used_percent(value: Any) -> float | None:
-        parsed = number(value)
-        if parsed is None or parsed < 0:
-            return None
-        # Both the current flat `utilization` fields and structured `percent`
-        # fields are percentages. Inferring a fraction from magnitude makes a
-        # legitimate 0.5% snapshot render as 50% immediately after a reset.
-        return clamp(parsed, 0, 100)
-
-    windows: list[dict[str, Any]] = []
-    seen: set[str] = set()
-
-    def add(window: dict[str, Any]) -> None:
-        key = window["label"].casefold()
-        if key not in seen:
-            seen.add(key)
-            windows.append(window)
-
-    flat_rows = (
-        ("five_hour", "session", "5-hour limit", FIVE_HOURS),
-        ("seven_day_oauth_apps", "weekly", "Weekly limit", SEVEN_DAYS),
-        ("seven_day", "weekly", "Weekly limit", SEVEN_DAYS),
-        ("seven_day_opus", "opus-weekly", "Opus weekly", SEVEN_DAYS),
-        ("seven_day_sonnet", "sonnet-weekly", "Sonnet weekly", SEVEN_DAYS),
-    )
-    for key, window_id, label, seconds in flat_rows:
-        row = payload.get(key)
-        if not isinstance(row, dict):
-            continue
-        used = used_percent(row.get("utilization"))
-        if used is not None:
-            add(make_window(window_id, label, used, row.get("resets_at"), seconds))
-
-    if isinstance(structured, list):
-        for index, row in enumerate(structured):
-            if not isinstance(row, dict):
-                continue
-            used = used_percent(row.get("percent"))
-            if used is None:
-                continue
-            kind = str(row.get("kind") or "").lower()
-            group = str(row.get("group") or "").lower()
-            scope = claude_scope_name(row)
-            if "session" in kind or "hour" in kind or group == "session":
-                seconds = FIVE_HOURS
-                suffix = "session"
-                label = f"{scope} session" if scope else "5-hour limit"
-            elif "week" in kind or "day" in kind or group == "weekly":
-                seconds = SEVEN_DAYS
-                suffix = "weekly"
-                label = f"{scope} weekly" if scope else "Weekly limit"
-            elif "month" in kind:
-                seconds = 30 * 24 * 60 * 60
-                suffix = "monthly"
-                label = f"{scope} monthly" if scope else "Monthly limit"
-            else:
-                seconds = None
-                suffix = kind.replace("_", " ") or "limit"
-                label = scope or suffix.title()
-            window_id = re.sub(r"[^a-z0-9]+", "-", f"{scope}-{suffix}".lower()).strip("-")
-            add(make_window(window_id or f"limit-{index}", label, used, row.get("resets_at"), seconds))
-
-    credits = None
-    extra = payload.get("extra_usage")
-    if isinstance(extra, dict) and extra.get("is_enabled") is True:
-        used_cents = number(extra.get("used_credits"))
-        limit_cents = number(extra.get("monthly_limit"))
-        unlimited = bool(extra.get("unlimited") or extra.get("is_unlimited"))
-        used = used_cents / 100 if used_cents is not None else None
-        limit = limit_cents / 100 if limit_cents is not None else None
-        credits = {
-            "label": "Extra usage",
-            "currency": str(extra.get("currency") or "USD").upper(),
-            "used": used,
-            "limit": limit,
-            "remaining": max(0.0, limit - used) if used is not None and limit is not None else None,
-            "total": None,
-            "unlimited": unlimited,
-            "resetCreditsAvailable": None,
-        }
-    return windows, claude_reset_credits(claude_banked_resets(payload), credits)
-
-
 def claude_config_dir() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or (Path.home() / ".claude")).expanduser()
 
 
 @provider_detector("claude")
 def detect_claude() -> bool:
-    return (claude_config_dir() / ".credentials.json").is_file()
-
-
-def read_claude_login(credentials_path: Path) -> dict[str, Any]:
-    raw = read_json(credentials_path)
-    login = raw.get("claudeAiOauth") if isinstance(raw, dict) else None
-    if not isinstance(login, dict) or not isinstance(login.get("accessToken"), str):
-        raise ValueError("missing OAuth record")
-    return login
-
-
-def claude_login_expired(login: dict[str, Any]) -> bool:
-    expires_at = epoch_seconds(login.get("expiresAt"))
-    return expires_at is not None and expires_at <= int(time.time())
+    """A Claude Code sign-in: its account record names one."""
+    return claude_signed_in(claude_oauth_account(None))
 
 
 def claude_account_file(home: Path | None) -> Path:
-    """The Claude Code account record for a login: `~/.claude.json` for the primary login, and `.claude.json`
-    inside each other login's folder, as Omarchy lays them out."""
-    if home is None or home == primary_home("claude"):
+    """The Claude Code account record for a login, by Claude Code's own rule: `.claude.json` inside the folder
+    `CLAUDE_CONFIG_DIR` names, else `~/.claude.json`. The primary login of an Omarchy registry keeps `~/.claude.json`
+    whatever this process's environment says; every other login's record sits inside its folder."""
+    if home is None:
+        return claude_config_dir() / ".claude.json" if os.environ.get("CLAUDE_CONFIG_DIR") else Path.home() / ".claude.json"
+    if home == primary_home("claude"):
         return Path.home() / ".claude.json"
     return home / ".claude.json"
 
 
-def renew_claude_login(timeout: float, home: Path | None = None) -> None:
-    """Let Claude Code renew its own sign-in. Its access token lasts about eight hours, and only
-    Claude Code may spend the refresh token: Anthropic rotates it on every use, so a renewal by
-    anyone else would sign Claude Code out. `claude doctor` renews an expired token and saves it
-    itself, without a prompt, a trust dialog, or a model request."""
+def claude_oauth_account(home: Path | None) -> dict[str, Any]:
+    """Claude Code's record of a sign-in (`oauthAccount` in its account file): who is signed in and on which plan, as
+    Claude Code last fetched them. Empty when there is none. No network."""
+    try:
+        data = read_json(claude_account_file(home), MAX_CLAUDE_ACCOUNT_FILE_BYTES)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    account = data.get("oauthAccount") if isinstance(data, dict) else None
+    return account if isinstance(account, dict) else {}
+
+
+def claude_email(account: dict[str, Any]) -> str:
+    """The sign-in's email, by the rule claude-statusline.py names its records by."""
+    email = account.get("emailAddress")
+    return email if isinstance(email, str) and 0 < len(email) <= MAX_CLAUDE_EMAIL_CHARS and email.isprintable() else ""
+
+
+def claude_signed_in(account: dict[str, Any]) -> bool:
+    account_id = account.get("accountUuid")
+    return claude_email(account) != "" or (isinstance(account_id, str) and account_id != "")
+
+
+def claude_auth_status(timeout: float, home: Path | None) -> dict[str, Any] | None:
+    """Claude Code's own word on its sign-in, from `claude auth status` (documented, JSON, local): `loggedIn`, the
+    `authMethod`, and when the stored login ends (`loginExpiresAt`, seconds or None). None when Claude Code is not
+    installed, fails, or answers in a way this reader does not know: the account record then decides.
+
+    It runs without a shell, in an empty working folder, for the login's folder. The primary login stays implicit, as
+    Omarchy keeps it: an explicit `~/.claude` makes Claude Code look for its account record inside that folder and
+    start a new one there. Omarchy's dispatcher is skipped, since it would pick the selected login instead."""
     env = runtime_environment()
-    if home is not None:
+    if home is not None and home != primary_home("claude"):
         env["CLAUDE_CONFIG_DIR"] = str(home)
-    claude = shutil.which("claude", path=env.get("PATH"))
+    elif home is not None:
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    folders = [folder for folder in env.get("PATH", "").split(os.pathsep)
+               if "/omarchy/agent-accounts/bin/" not in folder.rstrip("/") + "/"]
+    claude = shutil.which("claude", path=os.pathsep.join(folders))
     if not claude:
-        return
+        return None
     with tempfile.TemporaryDirectory(prefix="quotatank-claude-") as cwd:
         try:
-            run_cli([claude, "doctor"], min(timeout, 10.0), env=env, cwd=cwd)
-        except (OSError, TimeoutError, ValueError):
-            pass
+            _code, output, _errors = run_cli([claude, "auth", "status", "--json"],
+                                             min(timeout, CLAUDE_AUTH_STATUS_SECONDS), env=env, cwd=cwd)
+            status = json.loads(output)
+        except (OSError, TimeoutError, ValueError, RecursionError):
+            return None
+    if not isinstance(status, dict) or not isinstance(status.get("loggedIn"), bool):
+        return None
+    method = status.get("authMethod")
+    return {"loggedIn": status["loggedIn"], "authMethod": method if isinstance(method, str) else "",
+            "loginExpiresAt": epoch_seconds(status.get("loginExpiresAt"))}
 
 
-def request_claude_usage(login: dict[str, Any], timeout: float) -> Any:
-    return http_json(CLAUDE_USAGE_URL, claude_headers(login["accessToken"]), timeout)
-
-
-def claude_signed_in_email(home: Path | None) -> str:
-    """The email of a Claude Code login, from its account record (no network); "" when it names none."""
+def claude_status_line(home: Path | None) -> dict[str, Any]:
+    """Claude Code's status line setting, for Settings to show and extend: whether `settings.json` exists, the status
+    line command ("" without one), whether it runs Quotatank's hook, and the setting's other keys; `reportedAt`, set
+    by fetch_claude, is when the account's last record was made. Omarchy links every login's `settings.json` to the
+    main one, so all of them share it."""
+    path = (claude_config_dir() if home is None else home) / "settings.json"
+    setting: dict[str, Any] = {"present": path.is_file(), "command": "", "added": False, "extra": {}, "reportedAt": None}
     try:
-        account_data = read_json(claude_account_file(home))
+        data = read_json(path, MAX_CLAUDE_SETTINGS_BYTES)
     except (OSError, ValueError, RecursionError):
-        return ""
-    oauth_account = account_data.get("oauthAccount") if isinstance(account_data, dict) else None
-    return str(oauth_account.get("emailAddress") or "") if isinstance(oauth_account, dict) else ""
+        return setting
+    line = data.get("statusLine") if isinstance(data, dict) else None
+    if not isinstance(line, dict) or line.get("type") != "command":
+        return setting
+    command = line.get("command")
+    if isinstance(command, str) and 0 < len(command) <= MAX_STATUS_LINE_COMMAND_CHARS:
+        setting.update(command=command, added=CLAUDE_STATUS_HOOK in command)
+    for key, kind in STATUS_LINE_EXTRA_KEYS.items():
+        value = line.get(key)
+        if type(value) is kind and (kind is bool or 0 <= value <= 86_400):
+            setting["extra"][key] = value
+    return setting
+
+
+def claude_status_record(state_dir: Path | None, email: str, folder: Path) -> dict[str, Any] | None:
+    """The last status line record of this sign-in: the account's own (by email) first, else its config folder's,
+    unless that one names another account. None without one."""
+    root = (state_dir or state_folder()) / CLAUDE_STATUS_FOLDER
+    names = [claude_status_record_name(email, "")] if email else []
+    names.append(claude_status_record_name("", os.path.realpath(folder)))
+    for name in names:
+        try:
+            data = read_json(root / name, MAX_CLAUDE_STATUS_RECORD_BYTES)
+        except (OSError, ValueError, RecursionError):
+            continue
+        if not isinstance(data, dict) or data.get("schemaVersion") != CLAUDE_STATUS_SCHEMA_VERSION:
+            continue
+        recorded_email = data.get("email") if isinstance(data.get("email"), str) else ""
+        if email and recorded_email and recorded_email.casefold() != email.casefold():
+            continue
+        recorded_at = number(data.get("recordedAt"))
+        if recorded_at is None or recorded_at <= 0 or not isinstance(data.get("windows"), dict):
+            continue
+        return data
+    return None
+
+
+def claude_status_windows(record: dict[str, Any], now: float) -> list[dict[str, Any]]:
+    """The limits in a status line record. One whose reset has passed since reads 0% used, as a saved reading does."""
+    windows = []
+    for key, window_id, label, seconds in CLAUDE_STATUS_WINDOWS:
+        raw = record["windows"].get(key)
+        used = number(raw.get("used")) if isinstance(raw, dict) else None
+        resets_at = epoch_seconds(raw.get("resetsAt")) if isinstance(raw, dict) else None
+        if used is not None and resets_at is not None:
+            windows.append(make_window(window_id, label, 0 if resets_at <= now else used, resets_at, seconds))
+    return windows
 
 
 SUBSCRIPTION_CHECK_SECONDS = 6 * 3600
@@ -812,95 +728,51 @@ def checked_subscription(path: Path, check: Callable[[], dict[str, Any] | None],
     return subscription_as_of(subscription, now)
 
 
-def claude_subscription_from_profile(profile: Any) -> dict[str, Any]:
-    """Claude's profile as a subscription. It has ended only on the free plan: a canceled paid plan still runs to the end
-    of its period, and the profile gives no end date to a sign-in token, so `subscription_status` alone is not an end.
-    Raises ProviderFailure when the profile names no organization type, so the last saved answer stays."""
-    if not isinstance(profile, dict):
-        raise ProviderFailure("malformed", "Claude's profile did not describe this login.")
-    organization = profile.get("organization") if isinstance(profile.get("organization"), dict) else {}
-    organization_type = organization.get("organization_type") or profile.get("organization_type")
-    if not isinstance(organization_type, str) or not organization_type:
-        raise ProviderFailure("malformed", "Claude's profile names no organization type.")
-    return {"source": "provider", "ended": organization_type == "claude_free"}
-
-
-def claude_subscription(config_dir: Path, login: dict[str, Any], timeout: float, state_dir: Path | None = None) -> dict[str, Any] | None:
-    """Claude's own word on the subscription, from its profile with the login's token, asked only after a usage read
-    the server refused. At most one call per Claude Code login every six hours; the login is keyed by its folder and its
-    account email, so signing in as another account asks again."""
-    headers = claude_headers(login["accessToken"])
-    key = f"{config_dir}\n{claude_signed_in_email(config_dir)}"
-    return checked_subscription(
-        subscription_cache_path("claude", key, state_dir),
-        lambda: claude_subscription_from_profile(http_json(CLAUDE_PROFILE_URL, headers, timeout)),
-        timeout,
-    )
-
-
 @provider_fetcher("claude")
 def fetch_claude_accounts(timeout: float, state_dir: Path | None = None) -> dict[str, Any]:
     return omarchy_account_result("claude", functools.partial(fetch_claude, state_dir=state_dir), timeout)
 
 
 def fetch_claude(timeout: float, home: Path | None = None, state_dir: Path | None = None) -> dict[str, Any]:
+    """One Claude Code sign-in's limits, from the last status line record of its account. Claude Code says itself
+    whether it is signed in (`claude auth status`); nothing here sends a request."""
     provider_id = "claude"
-    config_dir = claude_config_dir() if home is None else home
-    credentials_path = config_dir / ".credentials.json"
-    if not credentials_path.is_file():
+    account = claude_oauth_account(home)
+    sign_in = claude_auth_status(timeout, home)
+    # Claude Code keeps its account record after signing out, so its own word decides whenever it can answer.
+    if (sign_in is not None and not sign_in["loggedIn"]) or (sign_in is None and not claude_signed_in(account)):
         return error_provider(provider_id, "no_credentials", "No Claude Code sign-in was found.")
-    try:
-        login = read_claude_login(credentials_path)
-        # Signing out of Claude Code empties the record instead of removing it: nothing to renew or send.
-        if not login["accessToken"]:
-            return error_provider(provider_id, "no_credentials", "No Claude Code sign-in was found.")
-        if claude_login_expired(login):
-            renew_claude_login(timeout, home)
-            login = read_claude_login(credentials_path)
-    except (OSError, ValueError, json.JSONDecodeError):
-        return error_provider(provider_id, "no_credentials", "Claude Code credentials could not be read.")
-
-    # The email names the account even when the reading fails, so omp's reading of the same account is
-    # recognised as this one instead of being listed as a second account.
-    account = claude_signed_in_email(home)
-    # A token Claude Code could not renew is still sent: offline, that reads as a connection error
-    # rather than a sign-in prompt. If it comes back rejected, the network is up by now, which at the
-    # first check after login it often was not when Claude Code tried; so Claude Code gets one more
-    # try, and only a sign-in it still cannot renew asks to sign in again.
-    try:
-        try:
-            payload = request_claude_usage(login, timeout)
-        except ProviderFailure as exc:
-            if exc.kind != "expired" or not claude_login_expired(login):
-                raise
-            renew_claude_login(timeout, home)
-            try:
-                login = read_claude_login(credentials_path)
-            except (OSError, ValueError, json.JSONDecodeError):
-                raise exc from None
-            if claude_login_expired(login):
-                raise
-            payload = request_claude_usage(login, timeout)
-        windows, credits = parse_claude_usage(payload)
-    except ProviderFailure as exc:
-        result = dict(failure_provider(provider_id, exc), account=account)
-        # Only a read the server refused asks whether the plan has ended; the profile itself is asked at most every six hours.
-        if exc.kind in ("expired", "rate_limited"):
-            subscription = claude_subscription(config_dir, login, timeout, state_dir)
-            if subscription is not None:
-                result["subscription"] = subscription
+    email = claude_email(account)
+    if sign_in is not None and sign_in["authMethod"] not in CLAUDE_SUBSCRIPTION_SIGN_INS:
+        return dict(error_provider(provider_id, "unsupported",
+                                   "Claude Code is signed in without a Claude subscription, which has no usage limits."),
+                    account=email)
+    if sign_in is not None and sign_in["loginExpiresAt"] is not None and sign_in["loginExpiresAt"] <= time.time():
+        return dict(error_provider(provider_id, "expired", "Claude Code's sign-in has ended. Sign in again."), account=email)
+    status_line = claude_status_line(home)
+    record = claude_status_record(state_dir, email, claude_config_dir() if home is None else home)
+    if record is None and not status_line["added"]:
+        result = error_provider(provider_id, "statusline", "Add Quotatank to Claude Code's status line to read its limits.")
+    else:
+        result = base_provider(provider_id)
+    result.update(plan=claude_plan(account), account=email, source=CLAUDE_STATUS_SOURCE, statusLine=status_line)
+    subscription = claude_account_subscription(account)
+    if subscription is not None:
+        result["subscription"] = subscription
+    if record is None:
+        if result["status"] == "ok":
+            result["notice"] = "No Claude Code session has reported this account's limits yet."
         return result
-
-    result = base_provider(provider_id)
-    result.update(
-        plan=claude_plan(login),
-        account=account,
-        source="Claude OAuth usage API",
-        windows=windows,
-        credits=credits,
-    )
-    if not windows and credits is None:
-        result["notice"] = "Claude returned no active usage limits."
+    now = time.time()
+    recorded_at = min(number(record["recordedAt"]) or now, now)
+    stamp = datetime.fromtimestamp(recorded_at, timezone.utc).isoformat()
+    status_line["reportedAt"] = stamp
+    result.update(windows=claude_status_windows(record, now), fetchedAt=stamp)
+    # A stale reading sends no notice or history sample, and the bar fades it.
+    if now - recorded_at > CLAUDE_STATUS_FRESH_SECONDS:
+        result.update(stale=True, readAt=stamp, errorKind="idle")
+    if not result["windows"]:
+        result["notice"] = "Claude Code reported no usage limits for this account."
     return result
 
 
@@ -7901,12 +7773,7 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
         result.update(status="disabled", notice="This account is paused in CLIProxyAPI.")
         return result
     try:
-        if provider_id == "claude":
-            payload = client.usage(entry, CLAUDE_USAGE_URL,
-                                   {"anthropic-beta": "oauth-2025-04-20", "User-Agent": CLAUDE_CODE_USER_AGENT}, timeout)
-            windows, credits = parse_claude_usage(payload)
-            plan = claude_plan(entry)
-        elif provider_id == "codex":
+        if provider_id == "codex":
             claims = entry.get("id_token") if isinstance(entry.get("id_token"), dict) else {}
             account_id = entry.get("chatgpt_account_id") or claims.get("chatgpt_account_id")
             if not isinstance(account_id, str) or not account_id:
@@ -9024,14 +8891,19 @@ def native_origin(provider: dict[str, Any], reading: dict[str, Any]) -> str:
 def stand_in_omp_reading(native: dict[str, Any], entry: dict[str, Any]) -> None:
     """A failed native reading takes omp's reading of the same account, in place: the account keeps its identity
     and its own failure becomes the notice, so a reader that could not reach its provider (at login, before the
-    network is up) shows omp's figures instead of an error beside a second copy of the account."""
-    failure = native.get("message") or ""
+    network is up) shows omp's figures instead of an error beside a second copy of the account. A Claude Code
+    status line reading takes them too: omp reads Claude live and in full, the status line only what Claude Code's
+    last session saw."""
+    # Under omp's figures, the status line has nothing to ask: omp reads the account without it.
+    failure = "" if native.get("source") == CLAUDE_STATUS_SOURCE else native.get("message") or ""
     plan = native.get("plan")
     for key in READING_FIELDS:
         if key in entry:
             native[key] = copy.deepcopy(entry[key])
         else:
             native.pop(key, None)
+    native.pop("stale", None)
+    native.pop("readAt", None)
     native["plan"] = plan or entry["plan"]
     native["notice"] = failure or entry["notice"]
 
@@ -9093,7 +8965,7 @@ def merge_omp_provider(provider: dict[str, Any] | None, provider_id: str,
             native.setdefault("ompAccountId", entry["accountId"])
             if "policy" in entry:
                 native["policy"] = copy.deepcopy(entry["policy"])
-            if native["status"] != "ok" and entry["status"] == "ok":
+            if entry["status"] == "ok" and (native["status"] != "ok" or native.get("source") == CLAUDE_STATUS_SOURCE):
                 stand_in_omp_reading(native, entry)
         if not matches:
             added.append(entry)

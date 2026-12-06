@@ -47,6 +47,18 @@ def config_folder() -> Path:
     return plugin_folder(Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")).expanduser())
 
 
+# Claude Code's status line hook (claude-statusline.py) saves what Claude Code reports there in this folder under the
+# state folder, one file per account; usage-fetch.py reads them.
+CLAUDE_STATUS_FOLDER = "claude-status"
+
+
+def claude_status_record_name(email: str, config_dir: str) -> str:
+    """A status line record's file name: one per Claude account, by email, or per Claude Code config folder (its real
+    path) for a sign-in that names no email."""
+    identity = "email:" + email.casefold() if email else "dir:" + config_dir
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32] + ".json"
+
+
 def state_folder() -> Path:
     """History, caches and omp's work folder: `$XDG_STATE_HOME/omarchy/quotatank`, `~/.local/state` by default."""
     return plugin_folder(Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state")).expanduser())

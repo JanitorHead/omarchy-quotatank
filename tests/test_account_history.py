@@ -160,17 +160,18 @@ class StaleReadingTests(AccountHistoryTestCase):
         self.assertEqual([window["used"] for window in timed_out["windows"]], [35, 55])
 
     def test_a_collector_that_catches_a_five_hundred_keeps_its_status(self) -> None:
-        home = self.state / "claude-home"
-        home.mkdir()
-        (home / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "token"}}))
-        unavailable = urllib.error.HTTPError(usage.CLAUDE_USAGE_URL, 503, "Service Unavailable", {}, None)
+        home = self.state / "kimi-home"
+        (home / "credentials").mkdir(parents=True)
+        (home / "credentials" / "kimi-code.json").write_text(json.dumps({"access_token": "token"}))
+        unavailable = urllib.error.HTTPError("https://api.kimi.com/coding/v1/usages", 503, "Service Unavailable", {}, None)
         opener = mock.Mock()
         opener.open.side_effect = unavailable
-        with mock.patch.object(usage.urllib.request, "build_opener", return_value=opener):
-            failed = usage.fetch_claude(5, home)
+        with mock.patch.dict(usage.os.environ, {"KIMI_CODE_HOME": str(home)}), \
+                mock.patch.object(usage.urllib.request, "build_opener", return_value=opener):
+            failed = usage.fetch_kimi(5)
 
         self.assertEqual((failed["errorKind"], failed["httpStatus"]), ("http", 503))
-        self.refresh(reading("claude", 35, 55), NOW)
+        self.refresh(reading("kimi", 35, 55), NOW)
         self.assertTrue(self.refresh(failed, NOW + HOUR)["stale"])
 
     def test_expired_sign_in_does_not_use_a_saved_reading(self) -> None:

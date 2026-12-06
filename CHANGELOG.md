@@ -6,9 +6,21 @@ All notable changes to this project will be documented here. The format follows
 
 ## Unreleased
 
+Quotatank 3.3.0 reads Claude's limits from Claude Code's own status line, and sends Anthropic nothing.
+
 ### Changed
 
+- **Claude's limits come from Claude Code's status line.** Claude Code passes its 5-hour and weekly limits to its [status line](https://code.claude.com/docs/en/statusline) after each response; a new hook, `scripts/claude-statusline.py`, records them, and Quotatank reads the record. Quotatank no longer calls Anthropic's usage, profile or reset endpoints, never opens Claude Code's credentials, no longer runs `claude doctor`, and no longer identifies as Claude Code. Add the hook once after updating: **Settings → Providers → Claude Code** shows the setting to paste into `~/.claude/settings.json`, with **Copy**, and a status line you already had keeps running after it. Quotatank never writes Claude Code's files. Until then the card reads `Not in Claude Code's status line`.
+- **Claude Code's own word on its sign-in and plan.** Whether Claude Code is signed in comes from `claude auth status`, and the plan, and whether a free plan has ended, from Claude Code's account record.
+- **An idle Claude Code's reading shows as saved.** Half an hour after its last report the reading reads `Claude Code idle`, and a limit whose reset time has passed reads as reset.
+- **omp's reading of a Claude account replaces the status line's**, so with omp an account keeps its model limits and banked resets.
 - **OMP ROUTING says when omp may pick another account.** The next account's tooltip adds that omp ranks again for each request: a model with its own limit or one that needs a higher plan, or a fast tier, can go to another account. omp declined to report one next account per provider (can1357/oh-my-pi#19144), so Quotatank keeps mirroring its ranking.
+
+### Removed
+
+- **Claude's model limits, extra usage and banked resets without omp.** Claude Code's status line reports only the 5-hour and weekly limits.
+- **Applying Claude's banked resets from Quotatank.** Apply them in omp (`omp usage reset`) or Claude Code. Codex resets through CLIProxyAPI are unchanged.
+- **Claude accounts through CLIProxyAPI.** The proxy's Codex, Kimi and Antigravity accounts are still read.
 
 ## 3.2.0
 

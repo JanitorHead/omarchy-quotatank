@@ -20,6 +20,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 BACKEND = ROOT / "scripts" / "usage-fetch.py"
+HOOK = ROOT / "scripts" / "claude-statusline.py"
+# What `claude auth status` answers for a Claude subscription sign-in, as fetch_claude reads it.
+SIGNED_IN = {"loggedIn": True, "authMethod": "claude.ai", "loginExpiresAt": None}
 sys.path.insert(0, str(BACKEND.parent))
 SPEC = importlib.util.spec_from_file_location("quotatank_backend", BACKEND)
 assert SPEC and SPEC.loader
@@ -33,25 +36,6 @@ def fixture(name: str):
 
 
 class NormalizationTests(unittest.TestCase):
-    def test_claude_flat_scoped_limits_and_credits(self):
-        windows, credits = usage.parse_claude_usage(fixture("claude-usage.json"))
-        self.assertEqual([row["id"] for row in windows], ["session", "weekly", "fable-1m-an-intentionally-long-model-label-weekly"])
-        self.assertEqual(windows[0]["used"], 42.5)
-        self.assertEqual(windows[0]["remaining"], 57.5)
-        self.assertEqual(windows[2]["used"], 91)
-        self.assertIn("intentionally long", windows[2]["label"])
-        self.assertEqual(credits["used"], 12.5)
-        self.assertEqual(credits["limit"], 50)
-        self.assertEqual(credits["remaining"], 37.5)
-        self.assertEqual(credits["currency"], "USD")
-
-    def test_claude_low_percentages_are_not_misread_as_fractions(self):
-        windows, _ = usage.parse_claude_usage({
-            "five_hour": {"utilization": 0.5},
-            "seven_day": {"utilization": 1},
-        })
-        self.assertEqual([row["used"] for row in windows], [0.5, 1])
-
     def test_opencode_plan_windows(self):
         windows = usage.parse_opencode_usage(fixture("opencode-usage.json"))
         self.assertEqual([row["id"] for row in windows], ["session", "weekly", "monthly"])
@@ -114,7 +98,7 @@ class NormalizationTests(unittest.TestCase):
 
     def test_malformed_payloads_are_provider_failures(self):
         malformed = fixture("malformed.json")
-        for parser in (usage.parse_claude_usage, usage.parse_codex_rate_limits, usage.parse_kimi_usage):
+        for parser in (usage.parse_codex_rate_limits, usage.parse_kimi_usage):
             with self.subTest(parser=parser.__name__):
                 with self.assertRaises(usage.ProviderFailure) as raised:
                     parser(malformed)
@@ -128,18 +112,23 @@ class NormalizationTests(unittest.TestCase):
 
 
 class FailureAndIsolationTests(unittest.TestCase):
-    def test_optional_claude_metadata_cannot_discard_valid_quota(self):
+    def test_a_broken_account_record_cannot_discard_reported_limits(self):
+        # Without a readable account record the hook names its record by Claude Code's folder, and so does the reader.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "synthetic"}}))
-            for metadata in (b" " * (usage.MAX_LOCAL_JSON_BYTES + 1), b"\xff", b"[" * 2000 + b"0" + b"]" * 2000):
-                with self.subTest(size=len(metadata)), mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": directory}), \
-                        mock.patch.object(usage.Path, "home", return_value=root), \
-                        mock.patch.object(usage, "http_json", return_value=fixture("claude-usage.json")):
+            resets_at = int(time.time()) + 3600
+            report = json.dumps({"rate_limits": {"five_hour": {"used_percentage": 20, "resets_at": resets_at}}})
+            for metadata in (b" " * (usage.MAX_CLAUDE_ACCOUNT_FILE_BYTES + 1), b"\xff",
+                             b"[" * 2000 + b"0" + b"]" * 2000):
+                with self.subTest(size=len(metadata)), mock.patch.dict(os.environ, {
+                    "CLAUDE_CONFIG_DIR": directory, "XDG_STATE_HOME": str(root / "state")}), \
+                        mock.patch.object(usage, "claude_auth_status", return_value=SIGNED_IN):
                     (root / ".claude.json").write_bytes(metadata)
+                    subprocess.run([sys.executable, str(HOOK)], input=report.encode(), env=os.environ.copy(),
+                                   check=True, capture_output=True, timeout=30)
                     result = usage.safe_fetch("claude", 1)
                     self.assertEqual(result["status"], "ok")
-                    self.assertTrue(result["windows"])
+                    self.assertEqual([row["used"] for row in result["windows"]], [20])
 
     def test_unexpected_collector_errors_do_not_echo_private_input(self):
         with mock.patch.dict(usage.FETCHERS, {"claude": mock.Mock(side_effect=ValueError("synthetic-private-content"))}):
@@ -147,58 +136,52 @@ class FailureAndIsolationTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertNotIn("synthetic-private-content", json.dumps(result))
 
-    def test_missing_and_expired_credentials(self):
+    def test_missing_and_expired_kimi_credentials(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            claude_dir = root / "claude"
-            kimi_dir = root / "kimi"
-            bin_dir = root / "bin"
-            bin_dir.mkdir()
-            # Claude Code is installed but cannot renew the sign-in (offline, or its refresh token is gone).
-            claude = bin_dir / "claude"
-            claude.write_text("#!/bin/sh\nexit 1\n")
-            claude.chmod(0o755)
-            with mock.patch.dict(os.environ, {
-                "CLAUDE_CONFIG_DIR": str(claude_dir),
-                "KIMI_CODE_HOME": str(kimi_dir),
-            }), mock.patch.object(usage, "runtime_environment", return_value={**os.environ, "PATH": str(bin_dir)}):
-                self.assertEqual(usage.fetch_claude(1)["errorKind"], "no_credentials")
+            kimi_dir = Path(temporary) / "kimi"
+            with mock.patch.dict(os.environ, {"KIMI_CODE_HOME": str(kimi_dir)}):
                 self.assertEqual(usage.fetch_kimi(1)["errorKind"], "no_credentials")
-
-                claude_dir.mkdir()
-                (claude_dir / ".credentials.json").write_text(json.dumps({
-                    "claudeAiOauth": {"accessToken": "secret", "expiresAt": 1}
-                }))
                 (kimi_dir / "credentials").mkdir(parents=True)
                 (kimi_dir / "credentials" / "kimi-code.json").write_text(json.dumps({
                     "access_token": "secret", "expires_at": 1
                 }))
-                # The endpoint decides what a token renewal could not fix: offline right after login
-                # is a connection error, not a sign-in prompt; a rejected token is an expired sign-in.
-                offline = usage.ProviderFailure("network", "Could not reach the usage endpoint.")
-                rejected = usage.ProviderFailure("expired", "The saved sign-in is no longer accepted.")
-                with mock.patch.object(usage, "http_json", side_effect=offline):
-                    self.assertEqual(usage.fetch_claude(1)["errorKind"], "network")
-                with mock.patch.object(usage, "http_json", side_effect=rejected):
-                    self.assertEqual(usage.fetch_claude(1)["errorKind"], "expired")
                 self.assertEqual(usage.fetch_kimi(1)["errorKind"], "expired")
 
-    def test_a_signed_out_claude_code_is_no_sign_in(self):
-        # What `claude` leaves after signing out: the record stays, emptied, and the account file keeps the email.
+    def test_claude_code_answers_for_its_own_sign_in(self):
+        # `claude auth status` runs for the login's folder, in an empty working folder. The primary login stays
+        # implicit (an explicit ~/.claude would start a new account record there) and Omarchy's dispatcher, which
+        # would pick the selected login, is skipped. Its answer outweighs the account record, kept after signing out.
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            claude_dir = root / "claude"
-            claude_dir.mkdir()
-            (claude_dir / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {
-                "accessToken": "", "refreshToken": "", "expiresAt": 0, "scopes": ["user:inference", "user:profile"]}}))
             (root / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "dev@example.com"}}))
-            with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(claude_dir)}), \
+            calls = root / "calls"
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            claude = bin_dir / "claude"
+            claude.write_text(f"#!/bin/sh\nprintf '%s|%s|%s\\n' \"$*\" \"${{CLAUDE_CONFIG_DIR-unset}}\" \"$PWD\" >> '{calls}'\n"
+                              "printf '{\"loggedIn\":false,\"authMethod\":\"none\",\"loginExpiresAt\":null}'\nexit 1\n")
+            claude.chmod(0o755)
+            dispatchers = root / ".local" / "state" / "omarchy" / "agent-accounts" / "bin"
+            dispatchers.mkdir(parents=True)
+            (dispatchers / "claude").write_text("#!/bin/sh\nprintf '{\"loggedIn\":true,\"authMethod\":\"claude.ai\"}'\n")
+            (dispatchers / "claude").chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": f"{dispatchers}{os.pathsep}{bin_dir}"}), \
                     mock.patch.object(usage.Path, "home", return_value=root), \
-                    mock.patch.object(usage, "runtime_environment", return_value={**os.environ, "PATH": ""}), \
                     mock.patch.object(usage, "http_json") as request:
+                os.environ.pop("CLAUDE_CONFIG_DIR", None)
                 result = usage.fetch_claude(1)
-            self.assertEqual((result["errorKind"], result["message"]), ("no_credentials", "No Claude Code sign-in was found."))
-            request.assert_not_called()
+                with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(root / "elsewhere")}):
+                    primary = usage.claude_auth_status(1, root / ".claude")
+                    work = usage.claude_auth_status(1, root / "work")
+            lines = [line.split("|") for line in calls.read_text().splitlines()]
+        self.assertEqual((result["errorKind"], result["message"]), ("no_credentials", "No Claude Code sign-in was found."))
+        request.assert_not_called()
+        self.assertEqual(primary, work)
+        self.assertEqual(work, {"loggedIn": False, "authMethod": "none", "loginExpiresAt": None})
+        self.assertEqual([(argv, folder) for argv, folder, _cwd in lines],
+                         [("auth status --json", "unset"), ("auth status --json", "unset"),
+                          ("auth status --json", str(root / "work"))])
+        self.assertTrue(all(Path(cwd).name.startswith("quotatank-claude-") for _argv, _folder, cwd in lines))
 
     def test_kimi_sends_its_token_only_to_an_https_base_url(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -220,14 +203,12 @@ class FailureAndIsolationTests(unittest.TestCase):
             self.assertEqual(request.call_args.args[0], "https://kimi.example.com/coding/v1/usages")
 
     def test_a_failed_claude_or_codex_reading_still_names_its_account(self):
-        # The saved sign-in names the account without the network, so omp's reading of it is not a second account.
+        # The account record names the account without the network, so omp's reading of it is not a second account.
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             claude_dir = root / "claude"
             claude_dir.mkdir()
-            (claude_dir / ".credentials.json").write_text(json.dumps({
-                "claudeAiOauth": {"accessToken": "secret", "expiresAt": (int(time.time()) + 3600) * 1000}}))
-            (root / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "dev@example.com"}}))
+            (claude_dir / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "dev@example.com"}}))
             codex_dir = root / "codex"
             codex_dir.mkdir()
             claims = base64.urlsafe_b64encode(json.dumps({"email": "work@example.com"}).encode()).decode().rstrip("=")
@@ -237,77 +218,15 @@ class FailureAndIsolationTests(unittest.TestCase):
             codex = bin_dir / "codex"
             codex.write_text("#!/bin/sh\nexit 1\n")  # an app-server that stops before it answers
             codex.chmod(0o755)
-            offline = usage.ProviderFailure("network", "Could not reach the usage endpoint.")
+            ended = {**SIGNED_IN, "loginExpiresAt": 1}
             with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(claude_dir), "CODEX_HOME": str(codex_dir)}), \
                     mock.patch.object(usage, "runtime_environment", return_value={**os.environ, "PATH": str(bin_dir)}), \
                     mock.patch.object(usage.Path, "home", return_value=root), \
-                    mock.patch.object(usage, "http_json", side_effect=offline):
+                    mock.patch.object(usage, "claude_auth_status", return_value=ended):
                 claude = usage.fetch_claude(1)
                 codex_result = usage.fetch_codex(1)
-        self.assertEqual((claude["errorKind"], claude["account"]), ("network", "dev@example.com"))
+        self.assertEqual((claude["errorKind"], claude["account"]), ("expired", "dev@example.com"))
         self.assertEqual((codex_result["errorKind"], codex_result["account"]), ("rpc", "work@example.com"))
-
-    def test_expired_claude_sign_in_is_renewed_by_claude_code(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            claude_dir = root / "claude"
-            claude_dir.mkdir()
-            credentials = claude_dir / ".credentials.json"
-            credentials.write_text(json.dumps({"claudeAiOauth": {"accessToken": "stale", "expiresAt": 1}}))
-            bin_dir = root / "bin"
-            bin_dir.mkdir()
-            # Only `claude doctor` renews here: a model request would spend the user's quota.
-            fresh = json.dumps({"claudeAiOauth": {"accessToken": "fresh", "expiresAt": (int(time.time()) + 28_800) * 1000}})
-            claude = bin_dir / "claude"
-            claude.write_text(f"#!/bin/sh\n[ \"$*\" = doctor ] || exit 1\nprintf '%s' '{fresh}' > \"$CLAUDE_CONFIG_DIR/.credentials.json\"\n")
-            claude.chmod(0o755)
-            captured = {}
-
-            def usage_response(url, headers, timeout):
-                captured["authorization"] = headers["Authorization"]
-                return fixture("claude-usage.json")
-
-            with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(claude_dir)}), \
-                    mock.patch.object(usage, "runtime_environment", return_value={**os.environ, "PATH": str(bin_dir)}), \
-                    mock.patch.object(usage.Path, "home", return_value=root), \
-                    mock.patch.object(usage, "http_json", side_effect=usage_response):
-                result = usage.fetch_claude(5)
-            self.assertEqual(result["status"], "ok")
-            self.assertEqual(captured["authorization"], "Bearer fresh")
-
-    def test_claude_renewal_is_retried_once_the_network_answers(self):
-        # At the first check after login Claude Code tries to renew before the network is up and
-        # fails; the usage endpoint then answers 401 for the stale token. That 401 proves the
-        # network is up, so Claude Code gets a second try instead of the user a sign-in prompt.
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            claude_dir = root / "claude"
-            claude_dir.mkdir()
-            (claude_dir / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "stale", "expiresAt": 1}}))
-            bin_dir = root / "bin"
-            bin_dir.mkdir()
-            fresh = json.dumps({"claudeAiOauth": {"accessToken": "fresh", "expiresAt": (int(time.time()) + 28_800) * 1000}})
-            marker = root / "online"
-            claude = bin_dir / "claude"
-            claude.write_text(f"#!/bin/sh\n[ \"$*\" = doctor ] || exit 1\n[ -e '{marker}' ] || exit 1\n"
-                              f"printf '%s' '{fresh}' > \"$CLAUDE_CONFIG_DIR/.credentials.json\"\n")
-            claude.chmod(0o755)
-            sent = []
-
-            def usage_response(url, headers, timeout):
-                sent.append(headers["Authorization"])
-                marker.touch()  # the network came up while the first renewal was failing
-                if headers["Authorization"] == "Bearer stale":
-                    raise usage.ProviderFailure("expired", "The saved sign-in is no longer accepted.")
-                return fixture("claude-usage.json")
-
-            with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(claude_dir)}), \
-                    mock.patch.object(usage, "runtime_environment", return_value={**os.environ, "PATH": str(bin_dir)}), \
-                    mock.patch.object(usage.Path, "home", return_value=root), \
-                    mock.patch.object(usage, "http_json", side_effect=usage_response):
-                result = usage.fetch_claude(5)
-            self.assertEqual(result["status"], "ok")
-            self.assertEqual(sent, ["Bearer stale", "Bearer fresh"])
 
     def test_codex_cli_missing(self):
         with mock.patch.object(usage.shutil, "which", return_value=None):
@@ -644,11 +563,11 @@ class HistoryAndContractTests(unittest.TestCase):
 
 class PayloadCeilingTests(unittest.TestCase):
     def test_one_answer_with_thousands_of_limits_and_logins_reaches_the_shell_bounded(self):
-        # Claude's structured limits: 5,000 distinct ones fit in a 2 MiB answer, and each would be a card.
-        windows, _credits = usage.parse_claude_usage({
-            "five_hour": {"utilization": 20}, "seven_day": {"utilization": 30},
-            "limits": [{"kind": "weekly", "percent": 5, "scope": {"model": f"m{index} " + "x" * 300}}
-                       for index in range(5000)]})
+        # 5,000 distinct limits fit in a 2 MiB answer (omp's model limits, a broken source), and each would be a card.
+        windows = [usage.make_window("session", "5-hour limit", 20, None, 5 * 60 * 60),
+                   usage.make_window("weekly", "Weekly limit", 30, None, 7 * 24 * 60 * 60),
+                   *(usage.make_window(f"m{index}-weekly", f"m{index} " + "x" * 300, 5, None, 7 * 24 * 60 * 60)
+                     for index in range(5000))]
         reading = {"id": "claude", "name": "Claude Code", "status": "ok", "windows": windows, "label": "y" * 500}
         logins = [{**reading, "accountId": f"login-{index}"} for index in range(300)]
         with tempfile.TemporaryDirectory() as temporary, \

@@ -1468,6 +1468,58 @@ function secretPaths(settings) {
   return paths
 }
 
+// Claude Code's status line. Quotatank reads Claude's limits from what Claude Code reports there
+// (scripts/claude-statusline.py records it), and the user adds the hook by hand: Quotatank never writes Claude Code's
+// settings. The reader describes the setting in the reading's `statusLine` (scripts/usage-fetch.py claude_status_line).
+var CLAUDE_STATUS_LINE_KEYS = ["padding", "refreshInterval", "hideVimModeIndicator"]
+
+function shellSingleQuoted(text) {
+  return "'" + String(text).replace(/'/g, "'\\''") + "'"
+}
+
+// The setting that adds the hook to Claude Code's status line: the `"statusLine": {…}` member when settings.json
+// exists, else the whole file. A status line already set keeps running after the hook, with its other keys. `hookPath`
+// is the hook on this computer; another computer (`remote`) runs the copy beside its readers in ~/.cache/quotatank,
+// which records there too.
+function claudeStatusLineSetting(statusLine, hookPath, remote) {
+  var line = statusLine && typeof statusLine === "object" ? statusLine : {}
+  var command = remote
+    ? 'python3 "$HOME/.cache/quotatank/claude-statusline.py" --state-dir "$HOME/.cache/quotatank/state"'
+    : "python3 " + shellSingleQuoted(hookPath)
+  var previous = String(line.command || "")
+  if (previous !== "" && line.added !== true) command += " -- sh -c " + shellSingleQuoted(previous)
+  var setting = { type: "command", command: command }
+  var extra = line.extra && typeof line.extra === "object" ? line.extra : {}
+  for (var i = 0; i < CLAUDE_STATUS_LINE_KEYS.length; i++) {
+    var key = CLAUDE_STATUS_LINE_KEYS[i]
+    if (extra[key] !== undefined) setting[key] = extra[key]
+  }
+  var member = '"statusLine": ' + JSON.stringify(setting, null, 2)
+  return line.present === true ? member : "{\n  " + member.replace(/\n/g, "\n  ") + "\n}"
+}
+
+// What the Claude Code card says about the status line: { text, tone, hint, setting }, null for a reading that has
+// no Claude Code sign-in to report on. `nowSeconds` dates the last report.
+function claudeStatusLineState(reading, hookPath, nowSeconds) {
+  var line = reading && reading.statusLine && typeof reading.statusLine === "object" ? reading.statusLine : null
+  if (!line) return null
+  var computer = readingComputer(reading)
+  var where = computer ? " on " + String(computer.name || "another computer") : ""
+  if (line.added === true) {
+    var reported = Date.parse(String(line.reportedAt || "")) / 1000
+    return { tone: "ok", hint: "", setting: "", text: isFinite(reported)
+      ? "In Claude Code's status line" + where + " · last report " + barAgoText(Number(nowSeconds) - reported) + " ago"
+      : "In Claude Code's status line" + where + ". Open Claude Code and send a message." }
+  }
+  var file = "~/.claude/settings.json" + where
+  var hint = "Claude Code reports a subscription's limits only to its status line. "
+    + (line.present !== true ? "Save this as " + file + "."
+      : String(line.command || "") !== "" ? "Replace the statusLine in " + file + " with this; your status line keeps running after it."
+      : "Add this to " + file + ", inside its outer braces.")
+  return { text: "Not in Claude Code's status line" + where, tone: "off", hint: hint,
+    setting: claudeStatusLineSetting(line, hookPath, computer !== null) }
+}
+
 // ---- Several keys for one provider. The `extraKeys` setting is a JSON string:
 // {"<provider>": {"primary": "<name of the <id>KeyFile key>", "keys": [{"id": "k-1a2b3c4d", "label": "Work",
 // "file": "/private/key-….key"}]}}. The usual key stays where it was, so nothing needs migrating; the
@@ -1768,12 +1820,12 @@ var STATUS_FALLBACKS = {
 function providerStatus(entry, reading, hasKey, checking, withButton) {
   var pending = { text: checking ? "Checking…" : "Not checked yet", tone: "muted" }
   if (!reading) return pending
-  if (reading.status === "ok") {
-    var plan = String(reading.plan || "")
-    return { text: "Connected" + (plan !== "" ? " · " + plan : ""), tone: "ok" }
-  }
+  var plan = String(reading.plan || "")
+  if (reading.status === "ok") return { text: "Connected" + (plan !== "" ? " · " + plan : ""), tone: "ok" }
   if (reading.status !== "error") return { text: "", tone: "muted" }
   var kind = String(reading.errorKind || "")
+  // Claude Code is signed in and only its status line is missing: the card's status line block says what to add.
+  if (kind === "statusline") return { text: "Signed in" + (plan !== "" ? " · " + plan : ""), tone: "muted" }
   var hint = withButton ? "" : " — " + entry.signIn
   if (kind === "no_credentials") {
     if (hasKey) return pending
@@ -1961,15 +2013,9 @@ function accountPlanLabel(account) {
   return String(account.plan || account.name || account.id || "Account")
 }
 
-// Banked resets (backend contract, `credits`). Codex reports its count, zero included; Claude reports one only
-// while the account has a reset, with when the next one expires and whether Claude lets it be spent now.
+// Banked resets (backend contract, `credits`). Codex reports its count, zero included; Claude's come from omp, with
+// when the next one expires and what each clears.
 var RESET_PROVIDER_IDS = ["codex", "claude"]
-var CLAUDE_RESET_NOTES = {
-  cooldown: "Claude asks to wait before the next reset.",
-  paused: "Claude has paused this reset.",
-  limit: "Usable once you reach a limit.",
-  unavailable: "Claude is not offering it right now."
-}
 
 function accountResetCount(account) {
   var count = account && account.credits ? account.credits.resetCreditsAvailable : null
@@ -1997,14 +2043,13 @@ function accountResetShown(account) {
   return accountResetLabel(account) !== ""
 }
 
-// Whether this widget can apply one of the account's resets: Codex through CLIProxyAPI, Claude with its own
-// sign-in or through CLIProxyAPI when Claude lets the next one be spent now. An account read only through omp
-// keeps its sign-in in omp, and one read on another computer keeps it there, so its reset is applied there.
+// Whether this widget can apply one of the account's resets: only a Codex account's, through CLIProxyAPI. An account
+// read through omp keeps its sign-in in omp, one read on another computer keeps it there, and Claude resets are
+// applied in Claude Code or omp: this widget sends Claude nothing.
 function accountResetActionable(account) {
   if (!accountResetShown(account) || !(accountResetCount(account) > 0) || account.origin === "omp") return false
   if (readingComputer(account) !== null) return false
-  if (account.id === "codex") return readingProxy(account) !== null
-  return account.credits.resetCreditsUsable === true
+  return account.id === "codex" && readingProxy(account) !== null
 }
 
 // Why a reset the account has cannot be applied from here; "" when it can, or when it has none.
@@ -2013,10 +2058,12 @@ function accountResetNote(account) {
     return ""
   var computer = readingComputer(account)
   var where = computer ? String(computer.name || "another computer") : ""
-  if (account.origin === "omp") return "Apply it in omp" + (where ? " on " + where : "") + ": omp usage reset."
+  // A Claude row read through omp shows omp's figures (its status line reading gives way to them).
+  if (account.origin === "omp" || (account.id === "claude" && contains(listOrEmpty(account.origins), "omp")))
+    return "Apply it in omp" + (where ? " on " + where : "") + ": omp usage reset."
   if (computer) return "Its sign-in is on " + where + ": apply it there."
   if (account.id === "codex") return "Codex resets are applied through CLIProxyAPI."
-  return CLAUDE_RESET_NOTES[String(account.credits.resetCreditsReason || "")] || CLAUDE_RESET_NOTES.unavailable
+  return "Apply it in Claude Code."
 }
 
 // The limits a banked reset clears, as a phrase: "the weekly and Fable weekly limits". Empty without names.
@@ -2520,8 +2567,9 @@ function syncKeyedOrder(list, keys) {
 
 var SOURCE_KINDS = ["computer", "proxy", "t3"]
 var SOURCE_LIMIT = 16
-// The providers a CLIProxyAPI server has limits for (CLIPROXY_QUOTA_PROVIDERS in scripts/usage-fetch.py).
-var PROXY_PROVIDERS = ["claude", "codex", "kimi", "antigravity"]
+// The providers a CLIProxyAPI server has limits for (CLIPROXY_QUOTA_PROVIDERS in scripts/usage-fetch.py). Claude is
+// not one: only Claude Code may read a Claude subscription's limits.
+var PROXY_PROVIDERS = ["codex", "kimi", "antigravity"]
 var SOURCE_FIELDS = {
   computer: ["host"],
   proxy: ["url", "keyFile", "keeperUrl", "keeperPasswordFile"],
@@ -4830,7 +4878,9 @@ function refreshDelayMs(nowMs, lastAttemptMs, intervalSeconds) {
   return !isFinite(attempted) || attempted <= 0 ? 0 : Math.min(interval, Math.max(0, attempted + interval - Number(nowMs)))
 }
 
-var STALE_REASON_TEXT = { rate_limited: "rate limited", timeout: "timed out", network: "offline", http: "unavailable" }
+// `idle`: a Claude Code status line reading whose last session is a while ago (scripts/usage-fetch.py fetch_claude).
+var STALE_REASON_TEXT = { rate_limited: "rate limited", timeout: "timed out", network: "offline", http: "unavailable",
+  idle: "Claude Code idle" }
 
 // Why this computer shows a saved reading; "" for another computer's stale reading, which carries no errorKind.
 // An HTTP 408 is the server timing out, so it reads as one rather than as the service being unavailable.

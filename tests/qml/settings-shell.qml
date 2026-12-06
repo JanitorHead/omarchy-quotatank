@@ -257,6 +257,25 @@ ShellRoot {
       shown("meterStylePrevious").clicked()
       check(saved.meterStyle === "compact", "Meter style: the previous arrow wraps back to the last style")
 
+      // Claude Code: the card shows the status line setting to paste until Claude Code runs the hook.
+      form.page = "providers"
+      var hookPath = String(form.claudeStatusHookPath)
+      check(/\/scripts\/claude-statusline\.py$/.test(hookPath) && hookPath.indexOf("file:") < 0, "the hook is this widget's script: " + hookPath)
+      form.usagePayload = payload(ompFound, [{ id: "claude", status: "error", errorKind: "statusline", plan: "Claude Max",
+        statusLine: { present: false, command: "", added: false, extra: {}, reportedAt: null } }, { id: "codex", status: "ok" }])
+      shown("providerList").forceLayout()
+      check(text("statusLine-claudeText") === "Not in Claude Code's status line", "the card says the hook is not set: " + text("statusLine-claudeText"))
+      check(text("statusLineHint-claude").indexOf("Save this as ~/.claude/settings.json.") > 0, "and where the setting goes: " + text("statusLineHint-claude"))
+      var pasted = JSON.parse(shown("statusLineSetting-claude").command)
+      check(pasted.statusLine.command === "python3 '" + hookPath + "'", "the setting runs the hook: " + pasted.statusLine.command)
+      check(shown("statusLineSetting-claude").visible && shown("statusLineSetting-claudeCopy").visible, "with a Copy button")
+      check(!shown("statusLine-codex").visible && !shown("statusLineSetting-codex").visible, "only Claude Code's card has it")
+      form.usagePayload = payload(ompFound, [{ id: "claude", status: "ok", plan: "Claude Max", statusLine: { present: true,
+        command: "python3 '" + hookPath + "'", added: true, extra: {}, reportedAt: null } }, { id: "codex", status: "ok" }])
+      check(text("statusLine-claudeText") === "In Claude Code's status line. Open Claude Code and send a message.",
+        "once the hook is in, the card waits for a session: " + text("statusLine-claudeText"))
+      check(!shown("statusLineSetting-claude").visible && !shown("statusLineHint-claude").visible, "nothing is left to paste")
+
       form.page = "providers"
       form.usagePayload = payload(ompFound, [
         { id: "claude", status: "ok", accounts: [{ accountId: "main", origin: "omarchy" }, { accountId: "omp-0123456789ab", origin: "omp" }] },

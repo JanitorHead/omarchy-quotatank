@@ -208,7 +208,8 @@ class ReportMappingTests(unittest.TestCase):
         self.assertEqual(window_rows(entry), [("session", "5-hour limit", 18000, 4.0),
                                               ("weekly", "Weekly limit", 604800, 37.0),
                                               ("fable-weekly", "Fable weekly", 604800, 12.0)])
-        native_windows, _credits = usage.parse_claude_usage({"five_hour": {"utilization": 4}, "seven_day": {"utilization": 37}})
+        native_windows = usage.claude_status_windows({"windows": {"five_hour": {"used": 4, "resetsAt": 1893474000},
+                                                                  "seven_day": {"used": 37, "resetsAt": 1893474000}}}, 0)
         self.assertEqual([row[:3] for row in window_rows({"windows": native_windows})], [row[:3] for row in window_rows(entry)[:2]])
         self.assertEqual(entry["windows"][0]["resetsAt"], 1893474000)
         self.assertEqual(entry["credits"]["resetCreditsAvailable"], 2)  # one usable reset and one later reset
@@ -332,14 +333,7 @@ class OmpResetCreditTests(unittest.TestCase):
         reset = self.reset_credits(self.credit("launch-fable", 1, clears=["anthropic:7d:fable"]))
         self.assertEqual(usage.omp_reset_usage(reset)["resetCreditsClears"], ["Fable weekly"])
 
-    def test_omp_counts_the_usable_resets_the_way_the_claude_answer_does(self):
-        # Claude spends one grant at a time: a second usable grant waits, as it does in omp.
-        grant = {"id": "launch-reset-20260921", "resets_left": 2, "starts_at": "2026-09-22T16:00:00+00:00",
-                 "ends_at": "2026-10-22T16:00:00+00:00", "clears": ["seven_day_overage_included"], "usable_now": True}
-        later = {**grant, "id": "launch-reset-20261001", "resets_left": 1}
-        payload = {"cedar_ember": {"eligible": True, "grants": [grant, later], "next_grant_id": grant["id"],
-                                   "at_limit": False, "cooldown_until": None}}
-        claude = usage.claude_banked_resets(payload, now=1792000000)
+    def test_claude_spends_one_grant_at_a_time_so_the_rest_wait(self):
         reset = self.reset_credits(
             {"id": "launch-reset-20260921", "remainingCount": 2, "usable": True, "status": "available",
              "clears": ["anthropic:reset:seven_day_overage_included"], "expiresAt": "2026-10-22T16:00:00.000Z"},
@@ -347,14 +341,14 @@ class OmpResetCreditTests(unittest.TestCase):
              "clears": ["anthropic:reset:seven_day_overage_included"], "expiresAt": "2026-10-22T16:00:00.000Z"},
             following="launch-reset-20260921")
         omp = usage.omp_reset_usage(reset)
-        self.assertEqual(omp["resetCreditsUsableNow"], claude["usableNow"])
-        self.assertEqual(omp["resetCreditsLater"], claude["available"] - claude["usableNow"])
-        self.assertEqual(omp["resetCreditsClears"], claude["clears"])
-        self.assertEqual(omp["resetCreditsUsableExpiresAt"], claude["usableExpiresAt"])
+        # The next grant's two resets are usable now; the other grant's one waits for it.
+        self.assertEqual((omp["resetCreditsUsableNow"], omp["resetCreditsLater"]), (2, 1))
+        self.assertEqual(omp["resetCreditsClears"], ["Fable weekly"])
+        self.assertEqual(omp["resetCreditsUsableExpiresAt"], 1792684800)  # 2026-10-22T16:00:00Z
         # The header is the same count through omp's own entry, even when omp's availableCount is stale.
         report = {"resetCredits": {**reset, "availableCount": 1}, "limits": [], "metadata": {}}
         entry = usage.omp_report_entry("claude", "acc-synthetic-claude", report)
-        self.assertEqual(entry["credits"]["resetCreditsAvailable"], claude["available"])
+        self.assertEqual(entry["credits"]["resetCreditsAvailable"], 3)
 
 
 class AccountIdTests(unittest.TestCase):

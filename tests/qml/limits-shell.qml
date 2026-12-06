@@ -177,9 +177,9 @@ ShellRoot {
       login("tenure", { origin: "omp", windows: [session(10, 0), fableWindow],
         credits: { resetCreditsAvailable: 2, resetCreditsUsable: true, resetCreditsUsableNow: 1, resetCreditsLater: 1,
           resetCreditsUsableExpiresAt: now + 3 * 86400, resetCreditsClears: ["Fable weekly"], resetCreditsReason: "" } }),
-      login("proxied", { origin: "proxy", proxy: { id: "p-1a2b3c4d", name: "CLIProxyAPI" },
-        credits: { resetCreditsAvailable: 2, resetCreditsUsable: true, resetCreditsUsableNow: 2, resetCreditsLater: 0,
-          resetCreditsUsableExpiresAt: now + 3 * 86400, resetCreditsClears: [], resetCreditsReason: "" } }),
+      // A proxied Codex account: the one kind of reset applied from here.
+      login("proxied", { id: "codex", origin: "proxy", proxy: { id: "p-1a2b3c4d", name: "CLIProxyAPI" },
+        credits: { resetCreditsAvailable: 2 } }),
       login("empty", { credits: { resetCreditsAvailable: 0, resetCreditsUsableNow: 0, resetCreditsLater: 0 } }),
       login("both", { credits: { resetCreditsAvailable: 1, resetCreditsUsable: true, resetCreditsUsableNow: 1, resetCreditsLater: 0,
           resetCreditsUsableExpiresAt: now + 3 * 86400, resetCreditsClears: [], resetCreditsReason: "" } })

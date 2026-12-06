@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -16,6 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 BACKEND = ROOT / "scripts" / "usage-fetch.py"
+HOOK = ROOT / "scripts" / "claude-statusline.py"
 sys.path.insert(0, str(BACKEND.parent))
 SPEC = importlib.util.spec_from_file_location("quotatank_backend_accounts", BACKEND)
 assert SPEC and SPEC.loader
@@ -35,6 +37,8 @@ GROK_WEEKLY = {
     }
 }
 DEEPSEEK_BALANCES = {"env-key": "2.00", "file-key": "1.00", "second-key": "3.00"}
+# What `claude auth status` answers for a Claude subscription sign-in, as fetch_claude reads it.
+SIGNED_IN = {"loggedIn": True, "authMethod": "claude.ai", "loginExpiresAt": None}
 
 
 def write_private(path: Path, text: str) -> Path:
@@ -42,11 +46,6 @@ def write_private(path: Path, text: str) -> Path:
     path.write_text(text)
     path.chmod(0o600)
     return path
-
-
-def claude_credentials(token: str) -> str:
-    # Eight hours of validity keeps Claude Code from being asked to renew during these tests.
-    return json.dumps({"claudeAiOauth": {"accessToken": token, "expiresAt": (int(time.time()) + 28_800) * 1000}})
 
 
 def grok_auth(bearer: str) -> str:
@@ -180,98 +179,239 @@ class RegistryTests(AccountsTestCase):
             self.assertEqual([(a["id"], a["active"]) for a in usage.omarchy_accounts("claude")], [("main", True)])
 
 
-class ClaudeLoginTests(AccountsTestCase):
+class ClaudeTestCase(AccountsTestCase):
+    """Claude Code as the reader meets it: an account record per login, `claude auth status`, and the records its
+    status line hook leaves. Every login keeps a saved sign-in, which must never be opened, and a request fails."""
+
     def setUp(self) -> None:
         super().setUp()
-        self.authorizations: list[str] = []
         (self.home / ".claude").mkdir()
-        write_private(self.home / ".claude" / ".credentials.json", claude_credentials("primary-token"))
-        (self.home / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "main@example.com"}}))
+        write_private(self.home / ".claude" / ".credentials.json", '{"claudeAiOauth": {"accessToken": "main-token"}}')
+        self.write_account(None, "main@example.com")
+        self.sign_ins: dict[Path | None, dict | None] = {}
+        for patcher in (
+            mock.patch.object(usage, "claude_auth_status", side_effect=lambda timeout, home: self.sign_ins.get(
+                None if home is None else Path(os.path.realpath(home)), SIGNED_IN)),
+            mock.patch.object(usage, "http_json", side_effect=AssertionError("Claude limits are never requested")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def fake_usage(self, url: str, headers: dict, timeout: float) -> dict:
-        self.authorizations.append(headers["Authorization"])
-        return json.loads((FIXTURES / "claude-usage.json").read_text(encoding="utf-8"))
+    def sign_in(self, folder: Path | None, status: dict | None) -> None:
+        """What `claude auth status` answers for the login in `folder` (None: the main one, without a registry)."""
+        self.sign_ins[None if folder is None else Path(os.path.realpath(folder))] = status
+
+    def write_account(self, folder: Path | None, email: str, **details: str) -> None:
+        path = self.home / ".claude.json" if folder is None else folder / ".claude.json"
+        path.write_text(json.dumps({"oauthAccount": {"emailAddress": email, **details}}))
 
     def add_work_login(self) -> Path:
         work = self.login_folder("claude", "work")
-        write_private(work / ".credentials.json", claude_credentials("work-token"))
-        (work / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "work@example.com"}}))
+        write_private(work / ".credentials.json", '{"claudeAiOauth": {"accessToken": "work-token"}}')
+        self.write_account(work, "work@example.com")
         self.write_registry("claude", [{"id": "work", "label": "Work", "home": str(work)}], active="work")
         return work
 
-    def test_each_login_is_read_from_its_own_folder(self) -> None:
-        self.add_work_login()
-        with mock.patch.object(usage, "http_json", side_effect=self.fake_usage):
-            result = usage.fetch_claude_accounts(5)
-        self.assertEqual(sorted(self.authorizations), ["Bearer primary-token", "Bearer work-token"])
+    def report(self, folder: Path | None, five_hour: float, seven_day: float = 0.0,
+               resets_at: int | None = None) -> None:
+        """Claude Code running the hook as its status line for the login in `folder` (None: the main one)."""
+        env = {key: value for key, value in os.environ.items() if key != "CLAUDE_CONFIG_DIR"}
+        if folder is not None:
+            env["CLAUDE_CONFIG_DIR"] = str(folder)
+        resets_at = resets_at or int(time.time()) + 3600
+        limits = {"five_hour": {"used_percentage": five_hour, "resets_at": resets_at},
+                  "seven_day": {"used_percentage": seven_day, "resets_at": resets_at + 86_400}}
+        subprocess.run([sys.executable, str(HOOK)], input=json.dumps({"rate_limits": limits}).encode(), env=env,
+                       check=True, capture_output=True, timeout=30)
+
+    def add_status_line(self, **setting: object) -> None:
+        (self.home / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", **setting}}))
+
+
+class ClaudeLoginTests(ClaudeTestCase):
+    def test_each_login_reads_the_limits_its_own_sessions_reported(self) -> None:
+        work = self.add_work_login()
+        self.report(None, 12)
+        self.report(work, 64)
+        result = usage.fetch_claude_accounts(5)
         accounts = result["accounts"]
         self.assertEqual([account["accountId"] for account in accounts], ["main", "work"])
         self.assertEqual([account["label"] for account in accounts], ["Main", "Work"])
         self.assertEqual([account["account"] for account in accounts], ["main@example.com", "work@example.com"])
+        self.assertEqual([account["windows"][0]["used"] for account in accounts], [12, 64])
         self.assertEqual([account["primary"] for account in accounts], [True, False])
         self.assertEqual([account["active"] for account in accounts], [False, True])
         self.assertEqual(result["accountCount"], 2)
         self.assertEqual((result["accountId"], result["active"], result["account"]),
                          ("work", True, "work@example.com"))
         self.assertEqual(result["windows"], accounts[1]["windows"])
-        self.assertNotIn("primary-token", json.dumps(result))
-        self.assertNotIn("work-token", json.dumps(result))
+
+    def test_no_saved_sign_in_is_opened(self) -> None:
+        work = self.add_work_login()
+        self.report(None, 12)
+        self.report(work, 64)
+        opened: list[str] = []
+        real_io_open, real_os_open = io.open, os.open
+
+        def tracked_io_open(file, *args, **kwargs):
+            if not isinstance(file, int):
+                opened.append(os.fspath(file))
+            return real_io_open(file, *args, **kwargs)
+
+        def tracked_os_open(path, *args, **kwargs):
+            opened.append(os.fspath(path))
+            return real_os_open(path, *args, **kwargs)
+
+        with mock.patch("io.open", tracked_io_open), mock.patch("builtins.open", tracked_io_open), \
+                mock.patch("os.open", tracked_os_open):
+            result = usage.fetch_claude_accounts(5)
+        self.assertEqual([account["status"] for account in result["accounts"]], ["ok", "ok"])
+        self.assertIn(str(work / ".claude.json"), opened)
+        self.assertEqual([path for path in opened if path.endswith(".credentials.json")], [])
+        self.assertNotIn("-token", json.dumps(result))
 
     def test_logins_carry_their_origin_and_omarchy_switching_rule(self) -> None:
         work = self.add_work_login()
         self.registry.joinpath("claude.json").write_text(json.dumps({
             "switch": "auto", "threshold": 120, "active": "work",
             "accounts": [{"id": "work", "label": "Work", "home": str(work)}]}))
-        with mock.patch.object(usage, "http_json", side_effect=self.fake_usage):
-            result = usage.fetch_claude_accounts(5)
+        result = usage.fetch_claude_accounts(5)
         self.assertEqual([account["origin"] for account in result["accounts"]], ["omarchy", "omarchy"])
         self.assertEqual(result["accountSwitch"], {"mode": "auto", "threshold": 100})
-        self.assertEqual(result["source"], "Claude OAuth usage API")
+        self.assertEqual(result["source"], "Claude Code status line")
 
     def test_an_unknown_switching_mode_reads_as_omarchys_default(self) -> None:
         self.assertEqual(usage.registry_switch({"switch": "sometimes"}), {"mode": "manual", "threshold": 95})
 
-    def test_a_login_that_cannot_be_read_fails_only_itself(self) -> None:
+    def test_a_signed_out_login_fails_only_itself(self) -> None:
         work = self.add_work_login()
-        (work / ".credentials.json").unlink()
         self.write_registry("claude", [{"id": "work", "label": "Work", "home": str(work)}], active="primary")
-        with mock.patch.object(usage, "http_json", side_effect=self.fake_usage):
-            result = usage.fetch_claude_accounts(5)
+        self.sign_in(work, {"loggedIn": False, "authMethod": "none", "loginExpiresAt": None})
+        self.report(None, 12)
+        self.report(work, 64)
+        result = usage.fetch_claude_accounts(5)
         self.assertEqual((result["accountId"], result["status"]), ("main", "ok"))
         self.assertEqual(result["accounts"][1]["errorKind"], "no_credentials")
         self.assertFalse(result["accounts"][1]["active"])
-        self.assertEqual(self.authorizations, ["Bearer primary-token"])
 
-    def test_an_active_login_that_cannot_be_read_is_the_summary_error(self) -> None:
+    def test_an_active_login_that_is_signed_out_is_the_summary_error(self) -> None:
         work = self.add_work_login()
-        (work / ".credentials.json").unlink()
-        with mock.patch.object(usage, "http_json", side_effect=self.fake_usage):
-            result = usage.fetch_claude_accounts(5)
+        self.sign_in(work, {"loggedIn": False, "authMethod": "none", "loginExpiresAt": None})
+        self.report(None, 12)
+        result = usage.fetch_claude_accounts(5)
         self.assertEqual((result["accountId"], result["errorKind"]), ("work", "no_credentials"))
         self.assertEqual(result["accounts"][0]["status"], "ok")
 
     def test_claude_config_dir_never_redirects_the_primary_login(self) -> None:
         custom = self.root / "custom-claude"
         custom.mkdir()
-        write_private(custom / ".credentials.json", claude_credentials("custom-token"))
+        self.write_account(custom, "custom@example.com")
         self.add_work_login()
-        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(custom)}), \
-                mock.patch.object(usage, "http_json", side_effect=self.fake_usage):
-            usage.fetch_claude_accounts(5)
-        self.assertEqual(sorted(self.authorizations), ["Bearer primary-token", "Bearer work-token"])
+        self.report(None, 12)
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(custom)}):
+            main = usage.fetch_claude_accounts(5)["accounts"][0]
+        self.assertEqual((main["account"], main["windows"][0]["used"]), ("main@example.com", 12))
 
     def test_a_single_login_reads_exactly_as_before(self) -> None:
+        self.report(None, 12)
         for registry in (None, [{"id": "main", "label": "Main", "home": "", "primary": True}]):
             with self.subTest(registry=registry is not None):
-                self.authorizations.clear()
                 if registry is not None:
                     self.write_registry("claude", registry)
-                with mock.patch.object(usage, "http_json", side_effect=self.fake_usage):
-                    result = usage.fetch_claude_accounts(5)
-                self.assertEqual(self.authorizations, ["Bearer primary-token"])
+                result = usage.fetch_claude_accounts(5)
                 self.assertEqual((result["status"], result["account"]), ("ok", "main@example.com"))
+                self.assertEqual(result["windows"][0]["used"], 12)
                 self.assertNotIn("accounts", result)
                 self.assertNotIn("accountCount", result)
+
+
+class ClaudeStatusLineTests(ClaudeTestCase):
+    def test_without_the_hook_or_a_record_the_reading_asks_for_the_status_line(self) -> None:
+        result = usage.fetch_claude(5)
+        self.assertEqual((result["status"], result["errorKind"], result["account"]),
+                         ("error", "statusline", "main@example.com"))
+        self.assertEqual(result["statusLine"],
+                         {"present": False, "command": "", "added": False, "extra": {}, "reportedAt": None})
+
+    def test_once_the_hook_is_added_the_reading_waits_for_a_session(self) -> None:
+        self.add_status_line(command=f"python3 '{HOOK}'")
+        result = usage.fetch_claude(5)
+        self.assertEqual((result["status"], result["windows"], result["statusLine"]["added"]), ("ok", [], True))
+        self.assertEqual(result["notice"], "No Claude Code session has reported this account's limits yet.")
+
+    def test_a_status_line_already_set_is_kept_for_chaining(self) -> None:
+        self.add_status_line(command="~/bin/line.sh", padding=2, refreshInterval=5, hideVimModeIndicator=True,
+                             theme="dark")
+        line = usage.fetch_claude(5)["statusLine"]
+        self.assertEqual((line["present"], line["command"], line["added"]), (True, "~/bin/line.sh", False))
+        self.assertEqual(line["extra"], {"padding": 2, "refreshInterval": 5, "hideVimModeIndicator": True})
+
+    def test_a_reported_reading_has_both_limits(self) -> None:
+        resets_at = int(time.time()) + 3600
+        self.report(None, 42.5, 7, resets_at)
+        result = usage.fetch_claude(5)
+        self.assertEqual((result["status"], result["source"]), ("ok", "Claude Code status line"))
+        self.assertEqual([(row["id"], row["used"], row["resetsAt"], row["windowSeconds"]) for row in result["windows"]],
+                         [("session", 42.5, resets_at, 18_000), ("weekly", 7, resets_at + 86_400, 604_800)])
+        self.assertNotIn("stale", result)
+        self.assertEqual(result["statusLine"]["reportedAt"], result["fetchedAt"])
+
+    def test_a_reading_left_for_half_an_hour_is_stale_because_claude_code_is_idle(self) -> None:
+        self.report(None, 42.5, 7, int(time.time()) + 7200)
+        recorded = time.time()
+        for elapsed, stale in ((usage.CLAUDE_STATUS_FRESH_SECONDS - 60, False),
+                               (usage.CLAUDE_STATUS_FRESH_SECONDS + 60, True)):
+            with self.subTest(elapsed=elapsed), mock.patch.object(usage.time, "time", return_value=recorded + elapsed):
+                result = usage.fetch_claude(5)
+                self.assertEqual((result["status"], result.get("stale", False)), ("ok", stale))
+                self.assertEqual(result["errorKind"], "idle" if stale else "")
+                self.assertEqual(result.get("readAt"), result["fetchedAt"] if stale else None)
+                self.assertEqual(result["windows"][0]["used"], 42.5)
+
+    def test_a_limit_whose_reset_has_passed_reads_as_reset(self) -> None:
+        resets_at = int(time.time()) + 60
+        self.report(None, 80, 50, resets_at)
+        with mock.patch.object(usage.time, "time", return_value=resets_at + 1):
+            windows = usage.fetch_claude(5)["windows"]
+        self.assertEqual([(row["used"], row["resetsAt"]) for row in windows], [(0, resets_at), (50, resets_at + 86_400)])
+
+    def test_a_record_belongs_to_the_account_that_made_it(self) -> None:
+        self.report(None, 12)
+        self.write_account(None, "other@example.com")
+        other = usage.fetch_claude(5)
+        self.assertEqual((other["account"], other["errorKind"]), ("other@example.com", "statusline"))
+        self.write_account(None, "main@example.com")
+        self.assertEqual(usage.fetch_claude(5)["windows"][0]["used"], 12)
+
+    def test_claude_codes_sign_in_decides_over_its_account_record(self) -> None:
+        # Claude Code keeps its account record after signing out, so only `claude auth status` tells.
+        self.report(None, 12)
+        for sign_in, expected in (
+            ({"loggedIn": False, "authMethod": "none", "loginExpiresAt": None}, ("no_credentials", "")),
+            ({"loggedIn": True, "authMethod": "api_key", "loginExpiresAt": None}, ("unsupported", "main@example.com")),
+            ({**SIGNED_IN, "loginExpiresAt": time.time() - 60}, ("expired", "main@example.com")),
+            ({**SIGNED_IN, "loginExpiresAt": time.time() + 3600}, ("", "main@example.com")),
+            ({**SIGNED_IN, "authMethod": "oauth_token"}, ("", "main@example.com")),
+            (None, ("", "main@example.com")),
+        ):
+            with self.subTest(sign_in=sign_in):
+                self.sign_in(None, sign_in)
+                result = usage.fetch_claude(5)
+                self.assertEqual((result["errorKind"], result["account"]), expected)
+        (self.home / ".claude.json").unlink()
+        self.assertEqual(usage.fetch_claude(5)["errorKind"], "no_credentials")
+
+    def test_the_plan_and_subscription_come_from_claude_codes_account_record(self) -> None:
+        for details, plan, subscription in (
+            ({"planDisplayName": "Max", "organizationType": "claude_max"}, "Claude Max",
+             {"source": "provider", "ended": False}),
+            ({"organizationRateLimitTier": "default_claude_max_20x"}, "Claude Max 20x", None),
+            ({"organizationType": "claude_free"}, "", {"source": "provider", "ended": True}),
+        ):
+            with self.subTest(details=details):
+                self.write_account(None, "main@example.com", **details)
+                result = usage.fetch_claude(5)
+                self.assertEqual((result["plan"], result.get("subscription")), (plan, subscription))
 
 
 class GrokLoginTests(AccountsTestCase):
@@ -296,7 +436,7 @@ class GrokLoginTests(AccountsTestCase):
 
 
 class LoginHomeTests(AccountsTestCase):
-    """Renewal and the Codex CLI run in the folder of the login they serve, never in another login's folder."""
+    """The Codex CLI runs in the folder of the login it serves, never in another login's folder."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -308,10 +448,6 @@ class LoginHomeTests(AccountsTestCase):
         for patcher in patchers:
             patcher.start()
             self.addCleanup(patcher.stop)
-
-    def test_claude_renewal_runs_in_the_login_folder(self) -> None:
-        usage.renew_claude_login(1, self.home / "work")
-        self.assertEqual(self.env["CLAUDE_CONFIG_DIR"], str(self.home / "work"))
 
     def test_codex_without_a_login_keeps_the_environment(self) -> None:
         usage.fetch_codex(1)
@@ -466,109 +602,6 @@ class CodexSubscriptionTests(AccountsTestCase):
         self.now += 1
         usage.fetch_codex(5)
         self.assertEqual(len(self.checks), 2)
-
-
-class ClaudeSubscriptionTests(AccountsTestCase):
-    """Claude's profile says whether the account is on the free plan: asked only after a usage read fails, at most once every six hours per login, silent on failure."""
-
-    NOW = 1799971200  # 2027-01-15T00:00:00Z
-    PROFILE_URL = "https://api.anthropic.com/api/oauth/profile"
-
-    def setUp(self) -> None:
-        super().setUp()
-        (self.home / ".claude").mkdir()
-        write_private(self.home / ".claude" / ".credentials.json", claude_credentials("primary-token"))
-        self.now = self.NOW
-        self.usage_failure: usage.ProviderFailure | None = usage.ProviderFailure("rate_limited", "usage is rate limited", 429)
-        self.profile_failure: usage.ProviderFailure | None = None
-        self.profile: dict = self.profile_of("claude_free")
-        self.calls: list[str] = []
-        for patcher in (
-            mock.patch.object(usage, "http_json", side_effect=self.fake_http),
-            mock.patch.object(usage.time, "time", side_effect=lambda: self.now),
-        ):
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    @staticmethod
-    def profile_of(organization_type: str, subscription_status: str = "active") -> dict:
-        return {"account": {"email": "dev@example.com"},
-                "organization": {"organization_type": organization_type, "subscription_status": subscription_status}}
-
-    def fake_http(self, url: str, headers: dict, timeout: float, body: dict | None = None) -> dict:
-        self.calls.append(url)
-        if url == self.PROFILE_URL:
-            if self.profile_failure is not None:
-                raise self.profile_failure
-            return self.profile
-        if self.usage_failure is not None:
-            raise self.usage_failure
-        return json.loads((FIXTURES / "claude-usage.json").read_text(encoding="utf-8"))
-
-    def profile_calls(self) -> int:
-        return self.calls.count(self.PROFILE_URL)
-
-    def test_a_profile_without_an_organization_type_keeps_the_last_answer(self) -> None:
-        usage.fetch_claude(5)
-        self.now += usage.SUBSCRIPTION_CHECK_SECONDS
-        self.profile = {"account": {"email": "dev@example.com"}, "organization": {}}
-        result = usage.fetch_claude(5)
-        self.assertEqual(result["subscription"], {"source": "provider", "ended": True})
-
-    def test_a_new_account_email_in_the_same_folder_asks_again(self) -> None:
-        usage.fetch_claude(5)
-        (self.home / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "other@example.com"}}))
-        usage.fetch_claude(5)
-        self.assertEqual(self.profile_calls(), 2)
-
-    def test_a_rate_limited_free_claude_account_has_ended(self) -> None:
-        result = usage.fetch_claude(5)
-        self.assertEqual(result["errorKind"], "rate_limited")
-        self.assertEqual(result["subscription"], {"source": "provider", "ended": True})
-
-    def test_a_rejected_sign_in_on_a_free_claude_account_has_ended(self) -> None:
-        self.usage_failure = usage.ProviderFailure("expired", "usage rejected the token", 401)
-        result = usage.fetch_claude(5)
-        self.assertEqual(result["subscription"], {"source": "provider", "ended": True})
-
-    def test_a_cancelled_but_paid_claude_account_has_not_ended(self) -> None:
-        self.profile = json.loads((FIXTURES / "claude-profile-cancelled-paid.json").read_text(encoding="utf-8"))
-        result = usage.fetch_claude(5)
-        self.assertEqual(result["subscription"], {"source": "provider", "ended": False})
-
-    def test_a_recorded_free_claude_profile_has_ended(self) -> None:
-        self.profile = json.loads((FIXTURES / "claude-profile-free.json").read_text(encoding="utf-8"))
-        result = usage.fetch_claude(5)
-        self.assertEqual(result["subscription"], {"source": "provider", "ended": True})
-
-    def test_a_working_usage_read_never_asks_the_profile(self) -> None:
-        self.usage_failure = None
-        result = usage.fetch_claude(5)
-        self.assertEqual(result["status"], "ok", result)
-        self.assertNotIn("subscription", result)
-        self.assertEqual(self.profile_calls(), 0)
-
-    def test_the_profile_is_asked_at_most_once_every_six_hours(self) -> None:
-        usage.fetch_claude(5)
-        self.now += 6 * 3600 - 1
-        usage.fetch_claude(5)
-        self.assertEqual(self.profile_calls(), 1)
-        self.now += 1
-        usage.fetch_claude(5)
-        self.assertEqual(self.profile_calls(), 2)
-
-    def test_a_failed_profile_keeps_the_last_answer(self) -> None:
-        usage.fetch_claude(5)
-        self.now += 6 * 3600
-        self.profile_failure = usage.ProviderFailure("http", "profile is down", 500)
-        result = usage.fetch_claude(5)
-        self.assertEqual(result["subscription"], {"source": "provider", "ended": True})
-        self.assertEqual(self.profile_calls(), 2)
-
-    def test_an_omp_claude_account_never_asks_the_profile(self) -> None:
-        entry = usage.omp_report_entry("claude", "omp-claude-1", {"metadata": {"email": "dev@example.com"}})
-        self.assertNotIn("subscription", entry)
-        self.assertEqual(self.calls, [])
 
 
 class ExtraKeyTests(AccountsTestCase):

@@ -37,12 +37,13 @@ class CliProxyTests(unittest.TestCase):
     def test_found_names_the_providers_a_proxy_reads_limits_for_that_have_a_working_account(self):
         entries = [{"provider": "new-provider", "auth_index": "a"},
                    {"provider": "antigravity", "auth_index": "b", "disabled": True},
-                   {"provider": "Claude", "auth_index": "c"}]
+                   {"provider": "Kimi", "auth_index": "c"},
+                   {"provider": "claude", "auth_index": "d"}]
         with mock.patch.object(usage, "read_cliproxy_key", return_value="key"), \
                 mock.patch.object(usage.CliProxyClient, "auth_files", return_value=entries), \
                 mock.patch.object(usage.CliProxyClient, "usage") as upstream:
             rows, found, _aliases = usage.collect_cliproxy([], 1, "https://proxy.test", Path("key"))
-        self.assertEqual((rows, found), ([], ["claude"]), "nothing is read for a provider that is not monitored")
+        self.assertEqual((rows, found), ([], ["kimi"]), "nothing is read for a provider that is not monitored")
         upstream.assert_not_called()
 
     def test_accounts_read_fine_elsewhere_are_not_queried_again(self):
@@ -240,17 +241,7 @@ def proxy_server(redirect=False):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append((self.path, self.headers.get("Authorization"), body))
-            index = body["auth_index"]
-            if index == "claude-expired":
-                self.reply({"status_code": 401, "body": "private-token"})
-                return
-            if index.startswith("claude"):
-                data = {"five_hour": {"utilization": 100 if index == "claude-exhausted" else 25},
-                        "seven_day": {"utilization": 10}}
-            elif index == "codex-account":
-                data = fixture("cliproxy-codex-usage.json")
-            else:
-                data = fixture("kimi-usage.json")
+            data = fixture("cliproxy-codex-usage.json" if body["auth_index"] == "codex-account" else "kimi-usage.json")
             self.reply({"status_code": 200, "body": json.dumps(data)})
 
         def reply(self, payload):
@@ -288,27 +279,26 @@ class CliProxyIntegrationTests(unittest.TestCase):
             command = [sys.executable, str(BACKEND), "--providers", "claude,codex,kimi,gemini",
                        "--proxy", "p-00000001=" + address + "/management.html", "--proxy-key-file", "p-00000001=" + str(key),
                        "--state-dir", str(state), "--timeout", "2"]
-            environment = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"), "PATH": "/usr/bin:/bin"}
+            environment = {**os.environ, "HOME": str(root), "XDG_CONFIG_HOME": str(root / "config"), "PATH": str(root / "bin")}
             process = subprocess.run(command, capture_output=True, text=True, timeout=20, check=True, env=environment)
             payload = json.loads(process.stdout)
             claude, codex, kimi, gemini = payload["providers"]
-            self.assertTrue(all(row["status"] == "ok" for row in (claude, codex, kimi)))
-            self.assertEqual(gemini["errorKind"], "no_credentials", "a provider the proxy cannot read stays this computer's")
-            self.assertEqual(len(claude["accounts"]), 4)
-            self.assertEqual(claude["accounts"][3]["status"], "disabled")
-            self.assertEqual(claude["proxy"], {"id": "p-00000001", "name": "CLIProxyAPI"})
-            self.assertEqual(claude["account"], "free@example.invalid")
+            self.assertTrue(all(row["status"] == "ok" for row in (codex, kimi)))
+            self.assertEqual((claude["errorKind"], gemini["errorKind"]), ("no_credentials", "no_credentials"),
+                             "a provider the proxy does not read stays this computer's")
+            self.assertNotIn("proxy", claude)
+            self.assertEqual(codex["proxy"], {"id": "p-00000001", "name": "CLIProxyAPI"})
             self.assertEqual(codex["plan"], "ChatGPT Pro")
             self.assertEqual(kimi["credits"]["remaining"], 100)
             self.assertEqual(payload["proxies"], [{"id": "p-00000001", "status": "ok", "readAt": payload["proxies"][0]["readAt"],
-                                                   "detected": ["claude", "codex", "kimi"]}])
+                                                   "detected": ["codex", "kimi"]}])
             history = state / "history.json"
             self.assertEqual(history.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(json.loads(history.read_text())["providers"]["claude"][-1][1], 25)
+            self.assertEqual(json.loads(history.read_text())["providers"]["claude"], [])
             saved = state / "proxies" / "p-00000001.json"
             for secret in ("private-management-key", "private-client-key", "private-token", "claude-available", "chatgpt-account"):
                 self.assertNotIn(secret, process.stdout + process.stderr + history.read_text() + saved.read_text())
-            self.assertEqual(len(calls), 6)  # Account list and five quota reads; no model or client-key requests.
+            self.assertEqual(len(calls), 3)  # Account list and two quota reads; none for Claude, no model or client-key requests.
             for path, authorization, body in calls:
                 self.assertEqual(authorization, "Bearer private-management-key")
                 if body:

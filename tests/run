@@ -45,6 +45,7 @@ python3 -m py_compile "$repo_root/scripts/omp-live.py"
 python3 -m py_compile "$repo_root/scripts/management-key.py"
 python3 -m py_compile "$repo_root/scripts/reset-credit.py"
 python3 -m py_compile "$repo_root/scripts/backup.py"
+python3 -m py_compile "$repo_root/scripts/claude-statusline.py"
 # `./tests/run test_omp_limits` runs one Python test module (the tests import each other from tests/). The Python
 # tests print only their failures and the summary; `./tests/run -v [test_module]` names every test as it runs.
 verbosity=-q
@@ -299,12 +300,7 @@ requests = [call for call in calls if call["action"] == "consume" and call["prov
 assert len(requests) == 2, "double clicks, cancellation and stale confirmations must not consume"
 assert requests[0] == requests[1], "retry must reuse the same account, credit and request ID"
 assert requests[0]["credit_id"] == "second", "the selected credit must be consumed"
-assert all(call["source"] == "cliproxy" and call["cliproxy_url"] for call in calls if call["provider"] == "codex"), calls
-claude = [call for call in calls if call["provider"] == "claude"]
-assert [call["action"] for call in claude] == ["prepare", "consume"], claude
-assert all(call["source"] == "direct" and call["account_id"] == "main" and call["cliproxy_url"] is None
-           and call["cliproxy_key_file"] is None for call in claude), claude
-assert (claude[1]["target"], claude[1]["credit_id"], claude[1]["request_id"]) == ("claude-target", "launch-reset", "claude-request")
+assert all(call["provider"] == "codex" and call["cliproxy_url"] for call in calls), "only Codex, through the proxy: " + repr(calls)
 PY
   echo "Reset QML contract: passed (synthetic backend, no popup windows)"
 }

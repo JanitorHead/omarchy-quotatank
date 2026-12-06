@@ -155,24 +155,20 @@ assert.equal(context.accountResetLabel({ ...resetAccount, id: "claude", credits:
 assert.equal(context.accountResetLabel({ ...resetAccount, id: "kimi" }), "");
 assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }), "");
 
-// Where a banked reset can be applied from: Codex through the proxy only; Claude with its own sign-in or the
-// proxy, when Claude lets the next one be spent now; never an account whose sign-in lives in omp.
+// Where a banked reset can be applied from: only a Codex account's, through the proxy. Claude's resets come from omp
+// and are applied there; this widget sends Claude nothing.
 {
   const claude = (credits, extra) => ({ ...provider("claude", 40), credits: { resetCreditsAvailable: 1, ...credits }, ...extra });
-  const usable = claude({ resetCreditsUsable: true, resetCreditsReason: "" });
-  assert.equal(context.accountResetShown(usable), true);
-  assert.equal(context.accountResetActionable(usable), true, "a Claude Code sign-in applies its own reset");
-  assert.equal(context.accountResetActionable(usable), true);
-  assert.equal(context.accountResetNote(usable), "");
-  const waiting = claude({ resetCreditsUsable: false, resetCreditsReason: "limit" });
-  assert.equal(context.accountResetActionable(waiting), false);
-  assert.equal(context.accountResetNote(waiting), "Usable once you reach a limit.");
-  assert.equal(context.accountResetNote(claude({ resetCreditsUsable: false, resetCreditsReason: "surprise" })),
-    "Claude is not offering it right now.", "an unknown reason reads as not offered");
   const viaOmp = claude({ resetCreditsUsable: true }, { origin: "omp" });
-  assert.equal(context.accountResetActionable(viaOmp), false, "omp keeps that sign-in");
-  assert.equal(context.accountResetNote(viaOmp), "Apply it in omp: omp usage reset.");
-  assert.equal(context.accountResetActionable(claude({})), false, "a count from omp alone is not usable here");
+  assert.equal(context.accountResetShown(viaOmp), true);
+  assert.deepEqual([context.accountResetActionable(viaOmp), context.accountResetNote(viaOmp)],
+    [false, "Apply it in omp: omp usage reset."], "omp keeps that sign-in");
+  const joined = claude({ resetCreditsUsable: true }, { origin: "claude", origins: ["claude", "omp"] });
+  assert.deepEqual([context.accountResetActionable(joined), context.accountResetNote(joined)],
+    [false, "Apply it in omp: omp usage reset."], "omp's figures stand in for the status line's, so its resets are omp's");
+  const native = claude({ resetCreditsUsable: true });
+  assert.deepEqual([context.accountResetActionable(native), context.accountResetNote(native)],
+    [false, "Apply it in Claude Code."]);
   assert.equal(context.accountResetShown(resetAccount), true, "Codex resets show when read natively too");
   assert.equal(context.accountResetActionable(resetAccount), false, "Codex resets are applied through CLIProxyAPI");
   assert.equal(context.accountResetNote(resetAccount), "Codex resets are applied through CLIProxyAPI.");
@@ -182,11 +178,59 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
     "a proxy's reading standing in for a failed one is applied through the proxy");
   assert.equal(context.accountResetActionable({ ...throughProxy, origin: "omp" }), false);
   assert.equal(context.accountResetActionable({ ...throughProxy, credits: { resetCreditsAvailable: 0 } }), false);
-  const elsewhere = claude({ resetCreditsUsable: true }, { computer: { id: "c-00000001", name: "devbox" } });
-  assert.deepEqual([context.accountResetActionable(elsewhere), context.accountResetNote(elsewhere)],
-    [false, "Its sign-in is on devbox: apply it there."]);
-  assert.equal(context.creditsHaveFunds(usable.credits), false);
+  assert.equal(context.accountResetActionable({ ...throughProxy, id: "claude" }), false, "the proxy never applies a Claude reset");
+  const devbox = { id: "c-00000001", name: "devbox" };
+  assert.deepEqual([context.accountResetActionable({ ...throughProxy, computer: devbox }),
+    context.accountResetNote({ ...throughProxy, computer: devbox })], [false, "Its sign-in is on devbox: apply it there."]);
+  assert.equal(context.accountResetNote({ ...viaOmp, computer: devbox }), "Apply it in omp on devbox: omp usage reset.");
+  assert.equal(context.creditsHaveFunds(native.credits), false);
   assert.equal(context.creditsHaveFunds({ used: 4, limit: 50, resetCreditsAvailable: 1 }), true);
+}
+
+// Claude Code's status line: the setting Settings shows for the user to paste, and what the Claude Code card says.
+{
+  const { execFileSync } = require("node:child_process");
+  const hook = "/home/dev/it's plugins/janitorhead.quotatank/scripts/claude-statusline.py";
+  // The words a shell makes of a setting's command, after `python3`.
+  const words = (command) => execFileSync("sh", ["-c", "printf '%s\\0' " + command.replace(/^python3 /, "")])
+    .toString().split("\0").slice(0, -1);
+  const member = (text) => JSON.parse("{" + text + "}").statusLine;
+  const absent = { present: false, command: "", added: false, extra: {}, reportedAt: null };
+  const whole = JSON.parse(context.claudeStatusLineSetting(absent, hook, false));
+  assert.deepEqual(Object.keys(whole), ["statusLine"], "without settings.json the setting is the whole file");
+  assert.equal(whole.statusLine.type, "command");
+  assert.deepEqual(words(whole.statusLine.command), [hook]);
+  const previous = "bash ~/it's/line.sh \"$HOME\" | tr a-z A-Z";
+  const chained = member(context.claudeStatusLineSetting({ present: true, command: previous, added: false,
+    extra: { padding: 2, refreshInterval: 5, hideVimModeIndicator: true } }, hook, false));
+  assert.deepEqual(words(chained.command), [hook, "--", "sh", "-c", previous],
+    "the status line already set runs after the hook, exactly as it was");
+  assert.deepEqual([chained.padding, chained.refreshInterval, chained.hideVimModeIndicator], [2, 5, true]);
+  const remote = member(context.claudeStatusLineSetting({ ...absent, present: true }, hook, true));
+  assert.deepEqual(words(remote.command), [process.env.HOME + "/.cache/quotatank/claude-statusline.py",
+    "--state-dir", process.env.HOME + "/.cache/quotatank/state"], "another computer runs the copy beside its readers");
+
+  const now = Date.parse("2030-01-15T12:00:00Z") / 1000;
+  const state = (statusLine, extra) => context.claudeStatusLineState({ ...provider("claude", 40), statusLine, ...extra }, hook, now);
+  assert.equal(context.claudeStatusLineState(provider("claude", 40), hook, now), null, "no sign-in to report on");
+  const reported = state({ ...absent, present: true, command: "python3 '" + hook + "'", added: true,
+    reportedAt: "2030-01-15T11:18:00Z" });
+  assert.deepEqual([reported.text, reported.tone, reported.setting], ["In Claude Code's status line · last report 42 min ago", "ok", ""]);
+  assert.equal(state({ ...absent, present: true, command: "python3 x/claude-statusline.py", added: true }).text,
+    "In Claude Code's status line. Open Claude Code and send a message.");
+  const missing = state(absent);
+  assert.deepEqual([missing.text, missing.tone], ["Not in Claude Code's status line", "off"]);
+  assert.equal(missing.hint, "Claude Code reports a subscription's limits only to its status line. Save this as ~/.claude/settings.json.");
+  assert.deepEqual(Object.keys(JSON.parse(missing.setting)), ["statusLine"]);
+  assert.equal(state({ ...absent, present: true, command: previous }).hint, "Claude Code reports a subscription's limits only to its "
+    + "status line. Replace the statusLine in ~/.claude/settings.json with this; your status line keeps running after it.");
+  assert.equal(state({ ...absent, present: true }).hint, "Claude Code reports a subscription's limits only to its status line. "
+    + "Add this to ~/.claude/settings.json, inside its outer braces.");
+  const elsewhere = state({ ...absent, present: true }, { computer: { id: "c-00000001", name: "devbox" } });
+  assert.equal(elsewhere.text, "Not in Claude Code's status line on devbox");
+  assert.match(elsewhere.hint, /~\/\.claude\/settings\.json on devbox, inside/);
+  assert.deepEqual(words(member(elsewhere.setting).command)[0], process.env.HOME + "/.cache/quotatank/claude-statusline.py");
+  assert.equal(context.staleReasonText({ errorKind: "idle" }), "Claude Code idle");
 }
 
 // The reset badge: usable-now resets on any row; dimmed while the limit they clear is not at the warning threshold.
@@ -201,19 +245,20 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
     resetCreditsLaterGroups: [{ count: 1, clears: ["Fable weekly"], expiresAt: fableExpiry }],
     resetCreditsUsableExpiresAt: fableExpiry, resetCreditsClears: ["Fable weekly"], resetCreditsUsable: true };
   const fableTooltip = "1 reset usable now, for the Fable weekly limit, expires 9 Mar 2030 · 1 reset later, for the Fable weekly limit, expires 9 Mar 2030";
-  const badgeAccount = (credits, windows, extra) => ({ ...provider("claude", 40), credits: { ...fableCredits, ...credits }, windows, ...extra });
+  // Claude's resets reach a row only through omp.
+  const badgeAccount = (credits, windows, extra) => ({ ...provider("claude", 40), origin: "omp", credits: { ...fableCredits, ...credits }, windows, ...extra });
   // accountResetBadge takes the clock as an argument: the tests pass a fixed time, not the wall clock.
   const badgeNow = 1000000;
   const fable = badgeAccount({}, [fableWindow(88), weeklyWindow(60)]);
   assert.deepEqual(plain(context.accountResetBadge(fable, 25, badgeNow)),
-    { label: "1 Fable", tooltip: fableTooltip, dim: true, actionable: true });
+    { label: "1 Fable", tooltip: fableTooltip + " · Apply it in omp: omp usage reset.", dim: true, actionable: false });
   assert.equal(context.accountResetBadge(badgeAccount({}, [fableWindow(25)]), 25, badgeNow).dim, false, "at the warning threshold: not dimmed");
   assert.equal(context.accountResetBadge(badgeAccount({}, [fableWindow(10)]), 25, badgeNow).dim, false, "critical: not dimmed");
   const claudeFable = { id: "fable-1m-an-intentionally-long-model-label-weekly", label: "Fable 1M - an intentionally long model label weekly", remaining: 88 };
   assert.equal(context.accountResetBadge(badgeAccount({}, [claudeFable]), 25, badgeNow).dim, true, "Claude names the Fable meter after its model, and it is still the Fable weekly limit");
   assert.equal(context.accountResetBadge(badgeAccount({}, []), 25, badgeNow).dim, false, "no measured limit to compare");
   assert.equal(context.accountResetBadge(badgeAccount({ resetCreditsLater: 0, resetCreditsLaterGroups: [], resetCreditsAvailable: 1 }, [fableWindow(88)]), 25, badgeNow).tooltip,
-    "1 reset usable now, for the Fable weekly limit, expires 9 Mar 2030", "no later line when none wait");
+    "1 reset usable now, for the Fable weekly limit, expires 9 Mar 2030 · Apply it in omp: omp usage reset.", "no later line when none wait");
   // A full reset usable now and two Fable-only resets waiting: each line names what it clears and when it expires.
   // Local noon on these days: the same calendar day in every time zone.
   const dec10 = new Date(2030, 11, 10, 12).getTime() / 1000;
@@ -231,9 +276,9 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
     ["1 reset later, for the Fable weekly limit, expires 9 Mar", "2 resets more later"], "waiting resets the groups miss are still counted");
   assert.deepEqual(plain(context.accountResetLines({ ...provider("codex", 55), credits: { resetCreditsAvailable: 2 } }, 1920974400)), [],
     "Codex has no usable-now split");
-  const viaOmp = badgeAccount({}, [fableWindow(88)], { origin: "omp" });
+  const viaOmp = badgeAccount({}, [fableWindow(88)], { origin: "claude", origins: ["claude", "omp"] });
   assert.deepEqual([context.accountResetBadge(viaOmp, 25, badgeNow).label, context.accountResetBadge(viaOmp, 25, badgeNow).actionable], ["1 Fable", false],
-    "an omp row shows its badge but applies it in omp");
+    "a Claude Code row that omp's reading joined shows its badge but applies it in omp");
   // Quickshell hands list values over without Array.isArray(), so the clears must be read by length and index.
   const listLikeClears = { 0: "Fable weekly", length: 1 };
   assert.equal(context.accountResetBadge(badgeAccount({ resetCreditsClears: listLikeClears }, [fableWindow(88)]), 25, badgeNow).label, "1 Fable",
@@ -249,14 +294,15 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
   assert.equal(context.accountResetBadge(elsewhere, 25, badgeNow).actionable, false, "another computer's sign-in is not applied here");
   assert.equal(context.accountResetBadge(viaOmp, 25, badgeNow).tooltip, fableTooltip + " · Apply it in omp: omp usage reset.",
     "a badge that is not applied here says where it is applied");
-  assert.equal(context.accountResetBadge(elsewhere, 25, badgeNow).tooltip, fableTooltip + " · Its sign-in is on devbox: apply it there.",
+  assert.equal(context.accountResetBadge(elsewhere, 25, badgeNow).tooltip, fableTooltip + " · Apply it in omp on devbox: omp usage reset.",
     "another computer's badge names the computer that holds the sign-in");
   assert.equal(context.accountResetBadge(badgeAccount({ resetCreditsUsable: false, resetCreditsReason: "limit" }, [fableWindow(88)]), 25, badgeNow).actionable, false);
   const session = { resetCreditsUsableNow: 1, resetCreditsLater: 0, resetCreditsUsableExpiresAt: fableExpiry,
     resetCreditsClears: ["5-hour"], resetCreditsUsable: true };
-  const sessionAccount = (windows) => ({ ...provider("claude", 40), credits: { resetCreditsAvailable: 1, ...session }, windows });
+  const sessionAccount = (windows) => ({ ...provider("claude", 40), origin: "omp", credits: { resetCreditsAvailable: 1, ...session }, windows });
   assert.deepEqual(plain(context.accountResetBadge(sessionAccount([{ id: "session", label: "5-hour limit", remaining: 80 }]), 25, badgeNow)),
-    { label: "1 reset", tooltip: "1 reset usable now, for the 5-hour limit, expires 9 Mar 2030", dim: true, actionable: true });
+    { label: "1 reset", tooltip: "1 reset usable now, for the 5-hour limit, expires 9 Mar 2030 · Apply it in omp: omp usage reset.",
+      dim: true, actionable: false });
   const codex = { ...provider("codex", 55), accountId: "reset-account", credits: { resetCreditsAvailable: 2 },
     proxy: { id: "p-00000001", name: "CLIProxyAPI" } };
   assert.deepEqual(plain(context.accountResetBadge(codex, 25, badgeNow)), { label: "2 resets", tooltip: "2 banked resets", dim: false, actionable: true },
@@ -987,6 +1033,9 @@ const statusOf = (id, reading, hasKey = false, checking = false) => context.prov
 assert.equal(statusOf("claude", { status: "ok", plan: "Max" }).text, "Connected · Max");
 assert.equal(statusOf("claude", { status: "ok", plan: "" }).text, "Connected");
 assert.equal(statusOf("claude", { status: "ok" }).tone, "ok");
+assert.deepEqual([statusOf("claude", { status: "error", errorKind: "statusline", plan: "Claude Max" }).text,
+  statusOf("claude", { status: "error", errorKind: "statusline", plan: "Claude Max" }).tone], ["Signed in · Claude Max", "muted"],
+  "a sign-in waiting for its status line is not an error: the Claude Code card says what to add");
 assert.equal(statusOf("gemini", { status: "error", errorKind: "no_credentials" }).text, "Not signed in — " + context.localProvider("gemini").signIn);
 assert.equal(statusOf("gemini", { status: "error", errorKind: "no_credentials" }).tone, "muted", "not signed in is not an error");
 assert.equal(statusOf("openrouter", { status: "error", errorKind: "no_credentials" }).text, "No key saved");
@@ -1309,7 +1358,7 @@ console.log("Provider setup: passed");
   assert.deepEqual(keeperOnly.map((entry) => [entry.kind, entry.on, entry.url]), [["proxy", false, "http://127.0.0.1:8317"]],
     "a Keeper set up for the proxy at its default address keeps that proxy");
   assert.deepEqual(migrate({ usageSource: "cliproxy", enabledProviders: ["claude", "gemini"] }).changes.enabledProviders,
-    ["claude", "codex", "kimi", "antigravity"], "proxy mode keeps the bar to what the proxy read");
+    ["codex", "kimi", "antigravity"], "proxy mode keeps the bar to what the proxy read");
   assert.equal("enabledProviders" in migrate({ usageSource: "direct", enabledProviders: ["claude"] }).changes, false,
     "direct mode keeps its providers");
   assert.equal(JSON.parse(migrate({ costT3Servers: "not json" }).changes.sources).length, 0, "unreadable T3 settings move nothing");

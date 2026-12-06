@@ -90,7 +90,7 @@ Every source of a second account shows the same way:
 - **Several API keys for one provider.** Under **Settings → Providers**, a provider with a saved key offers **Add another key…**: name it and save it, and it is read on its own.
 - **omp's accounts**, on this computer or on another one you added. An account you also use directly appears once.
 - **Another computer's accounts**, read over SSH: its sign-ins, keys and omp, each named by its computer. An account signed in on both computers appears once, and when one copy fails the other stands in.
-- **CLIProxyAPI accounts**, each with its plan and its banked Codex and Claude resets behind a confirmation.
+- **CLIProxyAPI accounts** for Codex, Kimi and Antigravity, each with its plan and its banked Codex resets behind a confirmation.
 
 In the menu bar, a dot per account sits beside the chip: filled for the account counted, a ring coloured by each other account's state. Hover the chip for every account's 5-hour and weekly use and its trend. In Limits, each row says what matters now (`spending now`, `used up · back 18:02`, `switched 16:27`) beside its 5-hour and weekly meters, which move while the account spends; pick a row for its full detail.
 
@@ -102,7 +102,7 @@ In the menu bar, a dot per account sits beside the chip: filled for the account 
 
 Every limit card has a meter and a forecast: a dashed stretch after the fill shows where the current pace takes the limit before it resets, red when it runs out first. While the account spends, the block being filled breathes and a glow travels along the forecast, quicker as the pace presses on what is left; the last dash turns red as it lands when the limit runs out first. The fill itself only moves with a new reading. Hover the meter for the pace tick, where even use would be by now, and for the time a point is reached at this pace, or when it was passed. **Live figure** adds two decimals that climb at the current rate between readings. A 5-hour limit projects from its recent rate, newest samples weighing most; weekly and monthly limits blend this window's average with the last 24 hours, so one busy hour does not predict a weekly run-out. Hover a card's status line for how the tick and the projection work.
 
-**Banked resets.** When Anthropic grants Claude a limit reset (a launch reset, say), each account row with one you can spend now shows a badge that counts them (`1 Fable` when it clears only the Fable weekly limit); a Codex account with banked resets shows its count the same way. The badge dims while that limit is still healthy. Clicking it applies the reset where Quotatank can apply one today; otherwise its tooltip says where to apply it. A card under the limits counts every banked reset and lists those you can spend now and those that wait, with the limits each clears and when it expires (`1 reset usable now, for the weekly and Fable weekly limits, expires 10 Dec`, `2 resets later, for the Fable weekly limit, expire 9 Mar`); **Apply…** spends it after a confirmation, and when Claude holds it back, the card says why.
+**Banked resets.** When Anthropic grants Claude a limit reset (a launch reset, say), omp lists it, and each account row with one you can spend now shows a badge that counts them (`1 Fable` when it clears only the Fable weekly limit); a Codex account with banked resets shows its count the same way. The badge dims while that limit is still healthy. Clicking it applies a Codex reset read through CLIProxyAPI; any other badge's tooltip says where to apply it (`omp usage reset`). A card under the limits counts every banked reset and lists those you can spend now and those that wait, with the limits each clears and when it expires (`1 reset usable now, for the weekly and Fable weekly limits, expires 10 Dec`, `2 resets later, for the Fable weekly limit, expire 9 Mar`); for a Codex account read through CLIProxyAPI, **Apply…** spends one after a confirmation.
 
 **Left over and coming up.** A limit that resets in a day or more shows what it leaves over at reset. Its verdict reads `65% left over at reset · use 27%/day to spend it`. An account row shows the leftover alone (`65% left over`) in place of its plan when no subscription end is near, and joins it to a near end (`Ends 1 Jan · 65% left over`). The deadline is the reset, or the subscription's end when that comes first. Five-hour limits, balances and credits never show it, and it shows only when the current pace would leave at least 5 points unused. Below the limits, a Coming up list gives the account's next dates in order: a banked reset that expires, the next reset of a limit of a day or more with what it leaves over, and the subscription's end. Five-hour resets are left out, and an ended subscription lists nothing.
 
@@ -195,7 +195,7 @@ The gear opens an index of seven pages, and each row already says what the page 
 | Page | What lives there |
 |---|---|
 | **Sources** | This computer, **Other computers** you reach over SSH (each with a **Test** that says what to fix), **CLIProxyAPI** servers with their optional CPA Usage Keeper, and **T3 Code servers** for costs |
-| **Providers** | **Found** offers providers set up here, on another computer or behind a proxy that Quotatank is not monitoring, with **Monitor** and **Ignore**. **Monitored** gives each provider in use its own card with its mark: what the last check found (`Connected · Claude Max 20x`, `Sign-in expired`, `No key saved`) and, when signed out, a **Sign in** or **Install and sign in** button; a grip to drag it into the order tiles and chips follow; **Monitor** and **Menu bar** switches; its key editor when it takes an API key; and **Customize** to read it as used or left and pin the limits its chip shows. **More providers** folds away everything else, filterable by name, with the same buttons, a link to get each tool, and a link to each provider's key page. Last, **omp**: read its accounts |
+| **Providers** | **Found** offers providers set up here, on another computer or behind a proxy that Quotatank is not monitoring, with **Monitor** and **Ignore**. **Monitored** gives each provider in use its own card with its mark: what the last check found (`Connected · Claude Max 20x`, `Sign-in expired`, `No key saved`) and, when signed out, a **Sign in** or **Install and sign in** button; a grip to drag it into the order tiles and chips follow; **Monitor** and **Menu bar** switches; its key editor when it takes an API key, and for Claude Code the status line setting to paste; and **Customize** to read it as used or left and pin the limits its chip shows. **More providers** folds away everything else, filterable by name, with the same buttons, a link to get each tool, and a link to each provider's key page. Last, **omp**: read its accounts |
 | **Menu bar** | Chips or the widget icon, the limit each chip shows, a second limit, the period tag, reset times and formats, one chip per provider or per account, how many chips the bar holds, hiding used-up providers |
 | **Alerts** | Desktop notifications, the percentage thresholds, and the low-balance amounts |
 | **Display** | Used or left, provider colors, meter style, live figure, square cards, hidden account emails, motion |
@@ -210,8 +210,8 @@ Privacy:
 - Gemini CLI access tokens last an hour. When the saved one has expired, Quotatank exchanges Gemini CLI's refresh token for a new access token that lives only in memory for that check, using the sign-in client of the Gemini CLI installed on this computer; nothing is written back.
 - **Sign in** and **Install and sign in** only run when you press them, in a terminal you can see, with the provider's own sign-in command.
 - Antigravity is read from its own running language server on `127.0.0.1`, using the session token that process was started with, or from `agy`'s usage report. GitHub Copilot can fall back to `gh auth token`. Both commands run without a shell, with a timeout and no browser.
-- Claude Code access tokens last about eight hours. When the saved one has expired, Quotatank runs `claude doctor`, which renews and saves Claude Code's own sign-in without a prompt or a model request, so a computer where you rarely open Claude Code stays signed in. Quotatank never uses Claude's refresh token itself.
-- Applying a banked reset is a separate action that asks for confirmation first: Codex resets for accounts read through CLIProxyAPI, Claude resets with a Claude Code sign-in or through CLIProxyAPI. Claude lists these resets only to Claude Code, so Claude's usage requests identify as Claude Code (`claude-cli`), as omp does.
+- Quotatank sends Anthropic nothing and never opens Claude Code's sign-in. Claude's limits come from what Claude Code itself passes to its status line, which you set up by pasting a setting (below); Quotatank never writes Claude Code's files. `claude auth status` tells it whether Claude Code is signed in.
+- Applying a banked reset is a separate action that asks for confirmation first, and only for Codex accounts read through CLIProxyAPI. Claude resets are applied in omp or Claude Code.
 - omp runs only where it is already set up, with fixed arguments, a timeout, and no secrets; it never outlives Quotatank's helper. Its sessions are read for numbers only: provider, model, tokens, cost, and time, never prompts or output.
 - The CLIProxyAPI management key, the Keeper password, and T3 tokens go over HTTPS, or over plain HTTP only through Tailscale or to this computer, and there only to a server that runs as you (or root): a port another account on the computer holds gets nothing. Antigravity's session token gets the same check on `127.0.0.1`.
 - Another computer is reached with `ssh`, with keys only and known host keys only; Quotatank writes only to `~/.cache/quotatank` there and passes no setting to its shell as text.
@@ -251,7 +251,7 @@ Sign in to each tool the way you already do, or from Quotatank: **Sign in** open
 
 | Provider | Sign in with | Shows |
 |---|---|---|
-| Claude Code | `claude auth login` | 5-hour and weekly limits, model limits, extra usage |
+| Claude Code | `claude auth login`, then its [status line](#claude-codes-status-line) | 5-hour and weekly limits |
 | OpenAI Codex | `codex login` | 5-hour and weekly limits, credits |
 | Gemini CLI | `gemini`, signed in with Google | Daily request limits per model |
 | Antigravity | The Antigravity app or IDE while it runs, or `agy` | 5-hour and weekly limits per model group |
@@ -269,6 +269,16 @@ Sign in to each tool the way you already do, or from Quotatank: **Sign in** open
 | Kilo Code | `kilo auth login`, or a saved key | The Kilo Pass allowance and credit balance |
 | Codebuff | `codebuff login`, or a saved key | Weekly limit and credits |
 | Hugging Face | `hf auth login`, or a saved token | The inference spending limit |
+
+### Claude Code's status line
+
+Claude Code passes its 5-hour and weekly limits to its [status line](https://code.claude.com/docs/en/statusline) after each response, and that is where Quotatank reads them: a small hook records them, so Quotatank sends Anthropic nothing and never opens Claude Code's sign-in. You add the hook yourself, once:
+
+1. Open **Settings → Providers → Claude Code**. The card shows the setting to add, with **Copy**.
+2. Paste it into `~/.claude/settings.json`: as the whole file when there is none, in place of the `statusLine` when there is one, or else inside the file's outer braces. A status line you already had keeps running after the hook, with the same input and output.
+3. Use Claude Code. After its next response the card says `In Claude Code's status line · last report less than a minute ago`, and the limits show.
+
+Claude Code reports these limits only for a Claude subscription, and only while it runs: half an hour after the last report the reading shows as saved (`Claude Code idle`), and a limit whose reset time has passed reads as reset. Omarchy's Claude accounts share one `settings.json`, so one setting covers them all, and each account's sessions report its own limits. When omp reads the same account, omp's reading is shown instead, with its model limits and banked resets. On another computer, its card gives the setting for that computer, which runs the copy of the hook Quotatank keeps in `~/.cache/quotatank` there.
 
 ### API keys
 
@@ -327,7 +337,7 @@ Quotatank copies its readers to `~/.cache/quotatank` there and changes nothing e
 2. Enter the server URL, for example `http://127.0.0.1:8317`, and leave the field.
 3. Enter the Management API key that the server's management panel accepts and press **Save**. Client API keys and bcrypt hashes do not work.
 
-The proxy's Claude, Codex, Kimi, and Antigravity accounts join the providers you monitor, one row each, beside this computer's; an account this computer already read fine is not asked for again. The key is saved to a private file (`0600`) and is never loaded back into the form. Remote servers must allow remote management. The optional CPA Usage Keeper adds the last-used account to the menu bar; see the [account activity guide](https://github.com/JanitorHead/omarchy-quotatank/blob/main/docs/keeper-deployment.md).
+The proxy's Codex, Kimi, and Antigravity accounts join the providers you monitor, one row each, beside this computer's; an account this computer already read fine is not asked for again. Claude accounts on the proxy are not read: Claude's limits come from Claude Code's status line. The key is saved to a private file (`0600`) and is never loaded back into the form. Remote servers must allow remote management. The optional CPA Usage Keeper adds the last-used account to the menu bar; see the [account activity guide](https://github.com/JanitorHead/omarchy-quotatank/blob/main/docs/keeper-deployment.md).
 
 ### omp
 

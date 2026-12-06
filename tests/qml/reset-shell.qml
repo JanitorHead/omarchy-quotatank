@@ -13,7 +13,7 @@ ShellRoot {
   // A Codex account read through the proxy: its resets are applied there.
   readonly property var account: ({ id: "codex", accountId: "account", status: "ok",
     credits: { resetCreditsAvailable: 2 }, planType: "pro", origin: "proxy", proxy: proxy })
-  // A single Claude Code sign-in (no accountId) holding one reset Claude lets it spend now.
+  // A single Claude Code sign-in holding one reset Claude lets it spend now: applied in Claude Code or omp, never here.
   readonly property var claude: ({ id: "claude", name: "Claude Code", status: "ok", plan: "Max",
     credits: { label: "Banked resets", resetCreditsAvailable: 1, resetCreditsUsable: true, resetCreditsReason: "" } })
 
@@ -52,9 +52,9 @@ ShellRoot {
     var own = Object.assign({}, account, { origin: "omarchy" })
     delete own.proxy
     check(!backend.begin(own, "Account 1"), "a Codex account read here is not actionable")
-    check(!backend.begin(Object.assign({}, claude, { credits: Object.assign({}, claude.credits,
-      { resetCreditsUsable: false, resetCreditsReason: "limit" }) }), "Claude Code"), "a reset Claude holds back is not actionable")
+    check(!backend.begin(claude, "Claude Code"), "this widget never applies a Claude reset")
     check(!backend.begin(Object.assign({}, claude, { origin: "omp" }), "Claude Code"), "omp keeps that sign-in")
+    check(!backend.begin(Object.assign({}, claude, { proxy: proxy }), "Claude Code"), "nor does the proxy")
     check(!backend.begin(Object.assign({}, account, { proxy: { id: "p-00000000", name: "CLIProxyAPI" } }), "Account 1"),
       "a proxy that is no longer under Sources cannot apply it")
     check(!backend.begin(Object.assign({}, account, { credits: {} }), "Account 1"), "unknown count is not actionable")
@@ -112,18 +112,6 @@ ShellRoot {
         b.apply()
         root.check(b.state === "error" && !b.busy, "stale confirmation cannot submit")
         b.cancel()
-        root.check(b.begin(root.claude, "Claude Code"), "a Claude Code sign-in applies its own reset")
-        root.check(b.providerId === "claude" && b.accountId === "main" && b.proxy === null,
-          "the single sign-in is main, reset with its own sign-in")
-        root.phase++
-      } else if (root.phase === 6 && b.state === "ready") {
-        root.check(b.selectedCredit.id === "launch-reset", "Claude's offered reset is selected")
-        root.check(b.details.availableCount === 1, "Claude's count reaches the confirmation")
-        b.apply()
-        root.phase++
-      } else if (root.phase === 7 && b.state === "result") {
-        root.check(root.finishes === 3, "a Claude reset refreshes usage")
-        b.cancel()
         if (Quickshell.env("QT_QPA_PLATFORM") === "offscreen") {
           console.log("Reset QML contract: passed")
           Qt.quit()
@@ -134,10 +122,10 @@ ShellRoot {
             keyFile: "/private/proxy key", on: true }]), enabledProviders: ["codex"], refreshIntervalSec: 3600 } })
         root.widget.resetAction.scriptPath = Quickshell.env("QUOTATANK_FAKE_RESET")
         root.phase++
-      } else if (root.phase === 8 && root.widget.providers.length > 0) {
+      } else if (root.phase === 6 && root.widget.providers.length > 0) {
         root.widget.selectProviderId("codex")
         root.phase++
-      } else if (root.phase === 9 && root.widget.accountList.view.count > 0) {
+      } else if (root.phase === 7 && root.widget.accountList.view.count > 0) {
         // Rows follow the accounts once the list has synced its model.
         root.check(root.widget.accountList.view.count === 3, "account badge integration fixture loaded")
         var zero = root.namedChild(root.widget.accountList.rowFor("0"), "accountResetAction")
@@ -148,7 +136,7 @@ ShellRoot {
         root.check(root.widget.resetAction.accountId === "1", "badge targets the clicked account")
         root.check(root.widget.resetAction.accountLabel === "Account 2", "badge preserves email privacy")
         root.phase++
-      } else if (root.phase === 10 && root.widget.resetAction.state === "ready") {
+      } else if (root.phase === 8 && root.widget.resetAction.state === "ready") {
         root.check(!root.widget.resetAction.busy, "badge click only prepares confirmation")
         root.widget.resetAction.cancel()
         root.check(!root.widget.resetAction.active, "panel confirmation cancels without consuming")

@@ -4,13 +4,13 @@
 
 ## Providers and authentication
 
-Quotatank is a monitor, not an authentication manager. Its backend reads credentials already owned by each tool, performs read-only calls, and never writes, refreshes-and-saves, or deletes authentication state. A tool may keep managing its own credentials when it runs—Codex owns the app-server process used for its account RPC, `agy` may refresh its own sign-in while it prints its usage report, and `claude doctor` renews an expired Claude Code sign-in.
+Quotatank is a monitor, not an authentication manager. Its backend reads credentials already owned by each tool, performs read-only calls, and never writes, refreshes-and-saves, or deletes authentication state. A tool may keep managing its own credentials when it runs—Codex owns the app-server process used for its account RPC, and `agy` may refresh its own sign-in while it prints its usage report. Claude Code's credentials are never opened: its limits come from its status line ([below](#claude-codes-status-line)).
 
 ### Sign-ins on this computer
 
 | Provider | Usage source | Credentials read |
 |---|---|---|
-| Claude Code | Claude OAuth usage endpoint, including structured/scoped limits and extra usage | `$CLAUDE_CONFIG_DIR/.credentials.json` (`claude auth login`). Its access token lasts about eight hours; when the saved one has expired, Quotatank runs `claude doctor` once so Claude Code renews and saves its own sign-in, then reads the file again. Quotatank never uses the refresh token itself: Anthropic rotates it on every use, so that would sign Claude Code out |
+| Claude Code | What Claude Code passes to its status line (`rate_limits`), recorded by `scripts/claude-statusline.py` ([below](#claude-codes-status-line)) | None. Claude Code's account record (`~/.claude.json`, or `.claude.json` in `CLAUDE_CONFIG_DIR`) names the account and plan, and `claude auth status` says whether Claude Code is signed in (`claude auth login`) |
 | OpenAI Codex | `codex app-server` account/rate-limit RPC in a read-only sandbox; Codex's account check for the subscription end date | Codex's own sign-in (`codex login`; `CODEX_HOME`) |
 | Kimi Code | Kimi's `/usages` and optional `/me` endpoints | `$KIMI_CODE_HOME/credentials/kimi-code.json` (`kimi login`) |
 | OpenCode Go | `https://opencode.ai/zen/go/v1/usage` | OpenCode's saved sign-in: the OpenCode Console account, then the OpenCode Go key, from the `credential` table of OpenCode 2's database (opened read-only), then OpenCode 1's `$XDG_DATA_HOME/opencode/auth.json`; or `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` |
@@ -28,6 +28,25 @@ Quotatank is a monitor, not an authentication manager. Its backend reads credent
 | Kilo Code | Kilo's credit and Kilo Pass API | A saved key or `KILO_API_KEY`, then Kilo's `auth.json` |
 | Codebuff | Codebuff's usage API | A saved key or `CODEBUFF_API_KEY`, then `~/.config/manicode/credentials.json` |
 | Hugging Face | Hugging Face billing usage | A saved token, `HF_TOKEN` / `HUGGING_FACE_HUB_TOKEN`, then the `hf auth login` token file (`HF_HOME`, `HF_TOKEN_PATH`) |
+
+### Claude Code's status line
+
+Claude Code runs a [status line command](https://code.claude.com/docs/en/statusline) after each response and passes it JSON on stdin; for a Claude subscription that JSON carries `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and `resets_at`. `scripts/claude-statusline.py` is that command. It saves the two limits, with the account's email and id from Claude Code's account record, to `$XDG_STATE_HOME/omarchy/quotatank/claude-status/` (one private file per account), and then runs the status line you had before, if any, with the same input. It prints nothing of its own, and recording never fails the status line.
+
+Quotatank never writes Claude Code's settings. **Settings → Providers → Claude Code** shows the setting to add, with **Copy**, and says where it goes. Without a `~/.claude/settings.json` it is the whole file:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "python3 '/home/you/.config/omarchy/plugins/janitorhead.quotatank/scripts/claude-statusline.py'"
+  }
+}
+```
+
+With a status line already set, the setting keeps it: `python3 '…/claude-statusline.py' -- sh -c '<your command>'`, with its `padding`, `refreshInterval` and `hideVimModeIndicator`. Omarchy links every Claude login's `settings.json` to `~/.claude/settings.json`, so one setting covers them all. On another computer the command is `python3 "$HOME/.cache/quotatank/claude-statusline.py" --state-dir "$HOME/.cache/quotatank/state"`, the copy Quotatank keeps beside its readers there.
+
+The reader takes the record of the account Claude Code is signed in to: by email, or by its config folder for a sign-in that names none. A record older than 30 minutes shows as a saved reading (`Claude Code idle`), and a limit whose `resets_at` has passed reads 0% used. Without a record, the card says whether the hook is missing or no session has reported yet. Claude Code reports `rate_limits` only for a Claude subscription, after a session's first response, and never reports extra usage. Model limits and banked resets come from omp, whose reading of the same account replaces the status line's. Whether Claude Code is signed in comes from `claude auth status` (`loggedIn`, `authMethod`, `loginExpiresAt`), run for each login's folder, since Claude Code keeps its account record after signing out.
 
 ### API keys
 
@@ -120,7 +139,7 @@ A computer's sign-ins, API keys, omp accounts and agent history count as this co
 
 #### CLIProxyAPI
 
-A [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) server adds the Claude, Codex, Kimi and Antigravity accounts it holds, for the providers you monitor, beside this computer's and the other computers'. An account this computer already read fine is not asked for again. Choose **Add a proxy**, set its URL (default `http://127.0.0.1:8317`), and save its **Management API key**. Dashboard URLs ending in `/management.html`, management API URLs ending in `/v0/management` or `/v0/management/auth-files`, and reverse-proxy path prefixes are accepted. HTTPS certificates are verified; redirects are rejected. Plain HTTP carries the management key only to this computer or over Tailscale; on this computer, CLIProxyAPI must run as you (or root, as Docker's port forwarding does), and a server another account runs gets nothing. A proxy on another network needs HTTPS, and a remote server must permit remote management.
+A [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) server adds the Codex, Kimi and Antigravity accounts it holds, for the providers you monitor, beside this computer's and the other computers'. Its Claude accounts are not read: Claude's limits come from Claude Code's status line. An account this computer already read fine is not asked for again. Choose **Add a proxy**, set its URL (default `http://127.0.0.1:8317`), and save its **Management API key**. Dashboard URLs ending in `/management.html`, management API URLs ending in `/v0/management` or `/v0/management/auth-files`, and reverse-proxy path prefixes are accepted. HTTPS certificates are verified; redirects are rejected. Plain HTTP carries the management key only to this computer or over Tailscale; on this computer, CLIProxyAPI must run as you (or root, as Docker's port forwarding does), and a server another account runs gets nothing. A proxy on another network needs HTTPS, and a remote server must permit remote management.
 
 Use the plaintext key the management panel accepts, not a client API key or a bcrypt hash from the server configuration. It is saved in a private file (`0600`); the saved key is never loaded back into the form. Without a saved key, `CLIPROXY_API_KEY_FILE` or `${XDG_CONFIG_HOME:-~/.config}/omarchy/quotatank/cliproxy.key` is used. To create that file without putting the key in shell history:
 
@@ -136,7 +155,7 @@ Each proxy account is its own row in Limits, with its label, plan, limits and re
 
 Click a nonzero **banked resets** badge on a proxy account to review its reset credits. The confirmation shows each reset's effect and expiry, selects the earliest expiry first (non-expiring credits last), and lets you choose another credit before **Apply reset**. It spends one credit on that account only, through the proxy that read it, then refreshes usage. Confirmations expire after two minutes and are dismissed when the connection changes. If the outcome is uncertain, **Retry same reset** reuses the original request identifier; closing the popup keeps that retry while the widget stays loaded. The upstream reset endpoints are internal ChatGPT APIs and may change.
 
-Claude's banked resets (limit resets that Anthropic grants, such as a launch reset; the confirmation names the limits each one clears, and a Fable reset clears only the Fable weekly limit) show only while the account has one. Every account row with a reset usable now shows a badge that counts them, for Claude accounts and for Codex accounts (`1 Fable` when the reset clears only the Fable weekly limit, otherwise `1 reset` or `N resets`). The badge dims while the limit it clears still has more than the warning threshold left. Its tooltip lists the resets usable now and those that wait, with the limits each clears and when it expires. Clicking the badge applies a reset only where Quotatank can apply one today: on Claude sign-in that Quotatank holds, or through a proxy. On an account read through omp, or on another computer, the tooltip says where to apply it. The **banked reset** card under the limits counts every banked reset, lists them as the tooltip does (`1 reset usable now, for the weekly and Fable weekly limits, expires 10 Dec`, then `2 resets later, for the Fable weekly limit, expire 9 Mar`) and has **Apply…**; in the account overview a proxy account's resets sit on its row instead. **Apply…** opens the same confirmation; it offers the reset Claude spends next, and **Apply reset** spends it on that account only. When Claude holds the reset back, the card says why (`Usable once you reach a limit.`, a cooldown, a pause) and has no button. Accounts read only through omp show the count and the next expiry but are applied in omp (`omp usage reset`), which holds their sign-in. Claude offers these resets only to Claude Code, so its usage, profile and reset requests identify as Claude Code. The reset endpoints are internal Anthropic APIs and may change.
+Claude's banked resets (limit resets that Anthropic grants, such as a launch reset; a Fable reset clears only the Fable weekly limit) come from omp and show only while the account has one. Every account row with a reset usable now shows a badge that counts them, for Claude accounts and for Codex accounts (`1 Fable` when the reset clears only the Fable weekly limit, otherwise `1 reset` or `N resets`). The badge dims while the limit it clears still has more than the warning threshold left. Its tooltip lists the resets usable now and those that wait, with the limits each clears and when it expires. Clicking the badge applies a reset only for a Codex account read through a proxy; otherwise the tooltip says where to apply it: in omp (`omp usage reset`), which holds the sign-in, or on the computer that holds it. The **banked reset** card under the limits counts every banked reset and lists them as the tooltip does (`1 reset usable now, for the weekly and Fable weekly limits, expires 10 Dec`, then `2 resets later, for the Fable weekly limit, expire 9 Mar`); in the account overview a proxy account's resets sit on its row instead.
 
 **CPA Usage Keeper** is optional: with its URL and password on the proxy, Quotatank learns which proxy account served the latest request, every 15 seconds, and the chip follows that account. Round-robin and concurrent requests can use different accounts, so this names the most recent request, not the next one; without it, every account still gets its own row and the chip shows the account closest to its limit. Keeper never feeds Costs. See [deployment](keeper-deployment.md).
 
@@ -290,7 +309,7 @@ Refresh intervals above one hour mark short limits `No recent data`, because the
 
 **Codex's own end date.** For a Codex account, Quotatank asks Codex's account check (`https://chatgpt.com/backend-api/accounts/check/v4-2023-04-27`) with the token and account id from Codex's `auth.json`, at most once every six hours per account. A subscription set to renew has no end date; a cancelled one ends on its cancellation date; an expired one has ended. When Codex gives a date, the **Subscription ends** field is hidden, a read-only line reads `OpenAI Codex reports it ends 1 Jul 2030`, and that date replaces any saved one. A renewing subscription leaves a saved date in place. A failed check keeps the last answer and shows nothing new. The answer is kept in Quotatank's private state folder, under a name derived from the account id.
 
-**Claude's own plan.** When Claude's usage check is refused (401, 403 or 429), Quotatank asks Claude's profile for the plan once, and asks again no sooner than six hours later for the same Claude Code sign-in. The answer is kept privately in the state folder. Only a free plan (`claude_free`) counts as ended; a canceled paid plan does not. Accounts that only use omp are never asked.
+**Claude's plan.** The plan and whether the subscription has ended come from Claude Code's account record, which Claude Code keeps current; Quotatank asks Claude nothing. The plan is `planDisplayName`, else the Max tier of `organizationRateLimitTier` (`Claude Max 20x`). Only a free organization (`organizationType: claude_free`) counts as ended; a canceled paid plan does not.
 
 **Left over and Coming up.** The row's status line adds what the limit leaves over: `Ends 1 Jan · 65% left over` when the subscription ends within 30 days, and `65% left over` on its own when a limit leaves room but no end date is near; a row with neither keeps its plan. The account detail lists its next dates in order under the limits (a banked reset's expiry, the next limit reset, the subscription's end) and hides when the subscription has ended. Both follow the readings and the end date above; nothing is stored.
 
@@ -325,6 +344,8 @@ omarchy restart shell
 Later updates work as before.
 
 **After an update, Limits says "Quotatank's limits reader exited with status 2".** The shell is still running the widget's previous code, which passes the new reader flags it no longer takes ([omarchy#6981](https://github.com/omacom/omarchy/issues/6981)). Run `omarchy restart shell`.
+
+**Claude Code shows no limits.** The Claude Code card under **Settings → Providers** says what is missing. `Not in Claude Code's status line`: paste the setting it shows into `~/.claude/settings.json`. `In Claude Code's status line`, with no report yet: send Claude Code a message; it reports the limits after a response, and only for a Claude subscription. `Claude Code idle`: no session has reported for half an hour, so the reading is the last one saved.
 
 **Codex reports unavailable.** Confirm `codex` is on `PATH` and `codex login` succeeds. The usage collector uses the current app-server RPC with `-s read-only -a never`. The subscription end date comes from Codex's account check, a web call made at most once every six hours per account; when it fails, nothing shows.
 

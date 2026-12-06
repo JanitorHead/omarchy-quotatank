@@ -42,6 +42,8 @@ Column {
   readonly property var computerEntries: UsageLogic.sourcesOf(settings, "computer")
   readonly property var mainComputer: UsageLogic.mainComputer(settings)
   readonly property string computerCheckPath: decodeURIComponent(String(Qt.resolvedUrl("scripts/computer-check.py")).replace(/^file:\/\//, ""))
+  // Claude Code's status line hook, as the setting the Claude Code card offers to copy names it.
+  readonly property string claudeStatusHookPath: decodeURIComponent(String(Qt.resolvedUrl("scripts/claude-statusline.py")).replace(/^file:\/\//, ""))
   readonly property string quotaMode: String(value("quotaMode", "Used")) === "Remaining" ? "Remaining" : "Used"
   // Each monitored provider is a card like the ones in Limits (same fill, border, and corners), so
   // its switches, key, and Customize read as one block.
@@ -851,7 +853,7 @@ Column {
       onRevealRequested: function(item) { root.revealRequested(item) }
 
       Hint {
-        text: "Reads the Claude, Codex, Kimi and Antigravity accounts a " + root.proxyName + " server holds, beside this "
+        text: "Reads the Codex, Kimi and Antigravity accounts a " + root.proxyName + " server holds, beside this "
           + "computer's and the other computers'. An account this computer already read fine is not asked for again."
       }
       Ui.Button {
@@ -1327,6 +1329,36 @@ Column {
               width: parent.width - parent.leftPadding
               providerId: providerRow.providerId
               keyLabel: providerRow.entry ? providerRow.entry.keyLabel : "API key"
+            }
+          }
+
+          // Claude Code: its limits reach Quotatank only through Claude Code's status line, which the user sets up
+          // by pasting the setting shown here; Quotatank never writes Claude Code's settings.
+          Column {
+            id: claudeStatus
+            readonly property var lineState: providerRow.providerId === "claude"
+              ? UsageLogic.claudeStatusLineState(providerRow.reading, root.claudeStatusHookPath, Date.now() / 1000) : null
+            visible: providerRow.on && lineState !== null
+            width: parent.width
+            leftPadding: providerRow.indent
+            spacing: Style.spacing.sm
+
+            StatusLine {
+              objectName: "statusLine-" + providerRow.providerId
+              width: parent.width - parent.leftPadding
+              line: claudeStatus.lineState || ({ tone: "off", text: "" })
+            }
+            Hint {
+              objectName: "statusLineHint-" + providerRow.providerId
+              visible: text !== ""
+              width: parent.width - parent.leftPadding
+              text: claudeStatus.lineState ? claudeStatus.lineState.hint : ""
+            }
+            CommandBlock {
+              objectName: "statusLineSetting-" + providerRow.providerId
+              visible: command !== ""
+              width: parent.width - parent.leftPadding
+              command: claudeStatus.lineState ? claudeStatus.lineState.setting : ""
             }
           }
 

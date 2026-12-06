@@ -28,9 +28,9 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-# The scripts a computer needs: the readers and every module they import.
+# The scripts a computer needs: the readers, every module they import, and the Claude Code status line hook.
 READER_FILES = ("usage-fetch.py", "cost-fetch.py", "omp-live.py", "quotatank_common.py", "t3_costs.py",
-                "quotatank_remote.py")
+                "quotatank_remote.py", "claude-statusline.py")
 REMOTE_ROOT = '"$HOME/.cache/quotatank"'
 DESTINATION = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*(@[A-Za-z0-9._-]+)?")
 # Arguments go into the remote script unquoted, so they may only hold characters no shell treats specially.

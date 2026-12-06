@@ -37,7 +37,7 @@ a row or a dot for each and scans its lists on the thread that draws the whole d
 every list a helper gives the shell has an item ceiling, applied in the helper and again where
 the shell reads it: 64 providers, 64 accounts per provider and 16 limits per account; in
 Costs, 48 models plus an "Other models" row per provider, 12 projects plus "Other", and the
-periods of the selected range; the 8 banked Codex resets that expire soonest, and 16 of Claude's reset grants. A login
+periods of the selected range; the 8 banked Codex resets that expire soonest. A login
 registry or a list of extra keys is cut before anything is read (64 logins, 8 keys).
 Unexpected collector errors use fixed display messages rather than raw exception
 details, which can contain credential or account data.
@@ -86,7 +86,8 @@ where `XDG_CONFIG_HOME` defaults to `~/.config`). This user-provided credential
 is separate from generated state. The key is sent only to the configured
 management server, under the rule for secrets below; redirects are rejected.
 Upstream provider tokens stay on CLIProxyAPI, which substitutes `$TOKEN$` for
-quota calls and explicitly confirmed Codex and Claude banked-reset actions. Management responses and account checks are bounded.
+quota calls and explicitly confirmed Codex banked-reset actions. Claude accounts on the proxy are not read.
+Management responses and account checks are bounded.
 The backend never downloads auth files or stores their raw metadata. The backend does not request client API keys or the model catalog.
 
 Three secrets go to servers the user names: the CLIProxyAPI management key, the CPA
@@ -120,11 +121,20 @@ and Antigravity's language server is reached on `127.0.0.1` with its self-signed
 certificate accepted, using the session token read from that same user's process
 command line in `/proc`, and only on a port whose server end is this user's (the
 loopback check above), since the port list is a moment old when the token is sent.
-`agy`, `gh auth token`, and `claude doctor` run without a
+`agy`, `gh auth token`, and `claude auth status` run without a
 shell, with a timeout and closed stdin; `agy` also gets browser launchers replaced by
-stubs that fail. `claude doctor` runs only when the saved Claude Code access token has
-expired, so that Claude Code renews and saves its own sign-in; Quotatank never sends
-Claude's refresh token anywhere.
+stubs that fail.
+
+Claude Code is the exception: Quotatank never opens its credentials and sends Anthropic
+nothing. Claude's limits come from the JSON Claude Code itself passes to its status line
+command, where the user adds `scripts/claude-statusline.py` by hand; Quotatank never writes
+Claude Code's files. The hook reads at most 4 MiB from stdin and the account email from
+Claude Code's account record (`.claude.json`, regular files only, bounded), keeps the two
+limits and nothing else, and writes one `0600` record per account under the private state
+folder above, replacing a link at that path rather than following it. Then, if the user had
+a status line, it becomes that command with the same input, so recording can neither change
+nor break it. Whether Claude Code is signed in comes from `claude auth status`, its
+documented, local sign-in check, run for each login's folder.
 
 Three readers go through account surfaces rather than a usage API, and are bounded the
 same way. Muse Code's usage comes from `POST /muse-code/key`, the call the `muse` CLI
@@ -220,20 +230,16 @@ computer can change what it reports, which the widget shows as plain text.
 
 Three desktop actions run only when the user asks: **Use** on an Omarchy account runs
 `omarchy agent account use <provider> <id>` (Omarchy changes which login new sessions use;
-no credential is touched), **Copy** beside a setup command runs `wl-copy` with that fixed
-command as its argument, and the motion setting reads `hyprctl -j getoption
+no credential is touched), **Copy** beside a setup command or Claude Code's status line
+setting runs `wl-copy` with that text as its argument, and the motion setting reads `hyprctl -j getoption
 animations:enabled`. None goes through a shell.
 
-Banked resets use fixed upstream URLs and explicit account selection: a managed
-CLIProxyAPI account, or for Claude a Claude Code sign-in on this computer. Accounts
-read only through omp are not offered; omp holds their sign-in. The account identity
-is checked again before consumption. Each logical reset attempt has a UUID reused for
-retries; automatic polling cannot consume a reset, and the usage reader only lists
-Claude's resets (a GET). Reset credit IDs and pending retry state are held in memory,
-not quota history. Claude lists its banked resets only to Claude Code, so Claude's
-usage, profile and reset requests send Claude Code's User-Agent
-(`claude-cli/<version> (external, cli)`), as omp does; no other client detail is
-imitated, and the token is still sent only to `api.anthropic.com`.
+Banked resets use fixed upstream URLs and explicit account selection: a Codex account
+managed by CLIProxyAPI. Quotatank applies no Claude reset; a Claude row shows the resets
+omp lists, applied in omp. Accounts read only through omp are not offered; omp holds their
+sign-in. The account identity is checked again before consumption. Each logical reset
+attempt has a UUID reused for retries, and automatic polling cannot consume a reset.
+Reset credit IDs and pending retry state are held in memory, not quota history.
 
 Account usernames and emails are hidden by default in the UI via `hideAccountEmails`.
 The setting affects display only; account labels remain in the in-memory backend
