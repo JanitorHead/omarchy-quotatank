@@ -222,7 +222,8 @@ inserted values are checked (bundle id, script name, arguments limited to charac
 shell treats specially). The readers are copied as a tar of the plugin's own scripts into
 `~/.cache/quotatank/readers/<bundle>/` there, private (`umask 077`), and checked against
 their bundle id (a SHA-256 over their names and contents) before they are marked ready;
-their state stays in `~/.cache/quotatank/state/`, and **Remove** deletes
+their state stays in `~/.cache/quotatank/state/`, `~/.cache/quotatank/claude-statusline.py`
+links to the installed copy of Claude Code's status line hook, and **Remove** deletes
 `~/.cache/quotatank/` there and the copies of its readings here. Each run has a timeout
 and an output ceiling (8 MiB; error output is cut to 4,000 characters), and an answer is
 parsed as JSON and checked before use. Anyone who can run programs as that user on that

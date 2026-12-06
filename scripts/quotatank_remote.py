@@ -3,8 +3,10 @@
 
 The readers are copied once per version into `~/.cache/quotatank/readers/<bundle id>/` on that computer and run
 with its own environment: they start omp and the provider CLIs, which must see the user's real PATH and homes, so
-no `XDG_*` variable is ever set for them. Their state (omp's work folder, the cost scan cache) lives in
-`~/.cache/quotatank/state/` there. Nothing is written outside `~/.cache/quotatank/`, and Remove deletes it.
+no `XDG_*` variable is ever set for them. Their state (omp's work folder, the cost scan cache, Claude Code's status
+line records) lives in `~/.cache/quotatank/state/` there. `~/.cache/quotatank/claude-statusline.py` links to the
+installed version's status line hook, so the status line the user sets there outlives updates. Nothing is written
+outside `~/.cache/quotatank/`, and Remove deletes it.
 
 The destination is always one argv element after `--`, and the remote command is a fixed script whose only
 inserted values are checked here (bundle id, script name, plain arguments), so no setting reaches a shell as text.
@@ -28,9 +30,11 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
+# The status line hook Claude Code runs on that computer, through a link that follows the installed version.
+STATUS_LINE_HOOK = "claude-statusline.py"
 # The scripts a computer needs: the readers, every module they import, and the Claude Code status line hook.
 READER_FILES = ("usage-fetch.py", "cost-fetch.py", "omp-live.py", "quotatank_common.py", "t3_costs.py",
-                "quotatank_remote.py", "claude-statusline.py")
+                "quotatank_remote.py", STATUS_LINE_HOOK)
 REMOTE_ROOT = '"$HOME/.cache/quotatank"'
 DESTINATION = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*(@[A-Za-z0-9._-]+)?")
 # Arguments go into the remote script unquoted, so they may only hold characters no shell treats specially.
@@ -134,13 +138,16 @@ def reader_command(script: str, args: list[str], bundle: str | None = None) -> s
 
 
 def install_command(bundle: str) -> str:
-    """Unpack the bundle from stdin into a staging folder of its own, check it, then swap it in and drop older ones."""
+    """Unpack the bundle from stdin into a staging folder of its own, check it, then swap it in, point the status line
+    hook's link at it (a rename, so Claude Code never finds the link missing), and drop older ones."""
     readers = f"{REMOTE_ROOT}/readers"
     staged = f"{readers}/{bundle}.tmp.$$"
+    link = f"{REMOTE_ROOT}/{STATUS_LINE_HOOK}"
     return posix(prologue() + f"umask 077; mkdir -p {readers} && mkdir {staged} "
                  f"&& tar -x -f - -C {staged} && python3 {staged}/quotatank_remote.py verify {bundle} "
                  f"&& : > {staged}/.ok && if [ -f {readers}/{bundle}/.ok ]; then rm -rf {staged}; "
                  f"else rm -rf {readers}/{bundle} && mv {staged} {readers}/{bundle}; fi "
+                 f"&& ln -s readers/{bundle}/{STATUS_LINE_HOOK} {link}.$$ && mv -f {link}.$$ {link} "
                  f'&& for entry in {readers}/*; do case "$entry" in *.tmp.*) ;; '
                  f'*) [ "$entry" = {readers}/{bundle} ] || rm -rf "$entry";; esac; done')
 

@@ -7,6 +7,7 @@ import copy
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -74,12 +75,29 @@ class BundleTests(FakeSsh):
         self.assertEqual(len(self.calls()), 4, "an installed bundle is used as it is")
 
     def test_a_new_version_replaces_the_old_one(self):
-        old = self.home("devbox") / ".cache" / "quotatank" / "readers" / "0123456789abcdef"
+        root = self.home("devbox") / ".cache" / "quotatank"
+        old = root / "readers" / "0123456789abcdef"
         old.mkdir(parents=True)
         (old / ".ok").write_text("")
+        (root / remote.STATUS_LINE_HOOK).symlink_to(f"readers/0123456789abcdef/{remote.STATUS_LINE_HOOK}")
         remote.run_reader("devbox", "quotatank_remote.py", ["probe"], 30)
-        readers = self.home("devbox") / ".cache" / "quotatank" / "readers"
+        readers = root / "readers"
         self.assertEqual([path.name for path in readers.iterdir()], [remote.bundle_id()])
+        self.assertEqual(os.readlink(root / remote.STATUS_LINE_HOOK), f"readers/{remote.bundle_id()}/{remote.STATUS_LINE_HOOK}",
+                         "the status line hook's link follows the new version")
+
+    def test_the_status_line_hook_runs_from_its_stable_path(self):
+        # The setting the user pastes on that computer names ~/.cache/quotatank/claude-statusline.py.
+        remote.install_bundle("devbox", 30)
+        home = self.home("devbox")
+        report = {"rate_limits": {"five_hour": {"used_percentage": 30, "resets_at": int(time.time()) + 3600}}}
+        done = subprocess.run([sys.executable, str(home / ".cache" / "quotatank" / remote.STATUS_LINE_HOOK),
+                               "--state-dir", str(home / ".cache" / "quotatank" / "state")],
+                              input=json.dumps(report).encode(), env={"HOME": str(home), "PATH": os.environ["PATH"]},
+                              capture_output=True, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        records = list((home / ".cache" / "quotatank" / "state" / "claude-status").iterdir())
+        self.assertEqual([json.loads(path.read_text())["windows"]["five_hour"]["used"] for path in records], [30])
 
     def test_a_second_install_leaves_other_staging_folders_alone(self):
         readers = self.home("devbox") / ".cache" / "quotatank" / "readers"
