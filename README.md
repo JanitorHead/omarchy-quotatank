@@ -106,7 +106,7 @@ Every limit card has a meter and a forecast: a dashed stretch after the fill sho
 
 **Left over and coming up.** A limit that resets in a day or more shows what it leaves over at reset. Its verdict reads `65% left over at reset · use 27%/day to spend it`. An account row shows the leftover alone (`65% left over`) in place of its plan when no subscription end is near, and joins it to a near end (`Ends 1 Jan · 65% left over`). The deadline is the reset, or the subscription's end when that comes first. Five-hour limits, balances and credits never show it, and it shows only when the current pace would leave at least 5 points unused. Below the limits, a Coming up list gives the account's next dates in order: a banked reset that expires, the next reset of a limit of a day or more with what it leaves over, and the subscription's end. Five-hour resets are left out, and an ended subscription lists nothing.
 
-![Work's detail: the weekly limit leaves 32% over at reset at 24% a day, the Fable weekly limit runs out first, Coming up lists the weekly reset with its leftover and a banked reset that expires 10 Dec, and the banked-reset card lists one reset usable now and two later, with Apply](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/coming-up.png)
+![Work's detail: the weekly limit leaves 32% over at reset at 24% a day, the Fable weekly limit runs out first, Coming up lists the weekly reset with its leftover and a banked reset that expires 1 Jan 2027, and the banked-reset card lists one reset usable now and two later, to apply in omp](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/coming-up.png)
 
 <details>
 <summary>Every status line</summary>
@@ -188,7 +188,7 @@ Colors and control borders come from the active Omarchy theme and change with it
 
 ## Settings that apply as you go
 
-![The Providers settings page with the monitored providers first and the omp section under them, beside the Menu bar page](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/settings.png)
+![The Providers settings page with the monitored providers first, Claude Code's card noting that its status line last reported 2 min ago, and the omp section under them, beside the Menu bar page](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/settings.png)
 
 The gear opens an index of seven pages, and each row already says what the page is set to. There is no Save button: every switch, selector, and valid number applies the moment it changes, so you can compare the bar with the setting still in front of you. Keys and tokens are the exception, with an explicit **Save** that writes a private file, after which the page shows **Replace** and **Remove**. The first time, a three-step setup walks Sources, Providers and Menu bar, and later each new part of the panel explains itself once in one line.
 
@@ -224,7 +224,7 @@ Privacy:
 
 On first open, a short setup walks **Sources** (where your agents run), **Providers** (what was found) and **Menu bar**. Everything is read together: the same account read in two places is one row.
 
-![Settings → Sources with devbox answering and ci@buildbox not answering since its last reading; under Add a computer, workstation offered as sam or as root and homeserver as pi, and a Test of workstation as sam that connected, found Python, readied the readers, read two accounts and found its agent history (Claude Code and Oh My Pi transcripts), with Add workstation; beside it Limits, where the Claude accounts read here, on devbox and through CLIProxyAPI are one list: Work spending now, Team via proxy, and Personal on devbox](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/sources.png)
+![Settings → Sources with devbox answering and ci@buildbox not answering since its last reading; under Add a computer, workstation offered as sam or as root and homeserver as pi, and a Test of workstation as sam that connected, found Python, readied the readers, read two accounts and found its agent history (Claude Code and Oh My Pi transcripts), with Add workstation; beside it Limits, where the Codex accounts read here, on devbox and through CLIProxyAPI are one list: Work spending now, Team via proxy, and Personal on devbox](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/sources.png)
 
 ```mermaid
 flowchart TB
