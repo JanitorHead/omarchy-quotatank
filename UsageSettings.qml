@@ -2505,7 +2505,7 @@ Column {
       id: appear
       PauseAnimation { duration: result.delay }
       ParallelAnimation {
-        OpacityAnimator { target: result; from: 0; to: 1; duration: root.rowMs; easing.type: Easing.OutCubic }
+        NumberAnimation { target: result; property: "opacity"; from: 0; to: 1; duration: root.rowMs; easing.type: Easing.OutCubic }
         NumberAnimation { target: lift; property: "y"; to: 0; duration: root.rowMs; easing.type: Easing.OutCubic }
       }
     }
@@ -2562,7 +2562,7 @@ Column {
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         // Turns only while a test waits (each is bounded by its timeout) and never with reduced motion.
-        RotationAnimator on rotation {
+        NumberAnimation on rotation {
           from: 0
           to: 360
           duration: 900

@@ -252,7 +252,7 @@ Ui.BorderSurface {
                 visible: width > 0
 
                 Behavior on x {
-                  XAnimator { duration: root.motion ? root.motion.duration(root.motion.morph) : 0; easing.type: Easing.InOutCubic }
+                  NumberAnimation { duration: root.motion ? root.motion.duration(root.motion.morph) : 0; easing.type: Easing.InOutCubic }
                 }
                 Behavior on width {
                   NumberAnimation { duration: root.motion ? root.motion.duration(root.motion.morph) : 0; easing.type: Easing.InOutCubic }

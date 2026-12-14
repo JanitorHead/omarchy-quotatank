@@ -8,6 +8,9 @@ import qs.Commons
 // `animations:enabled` is read at start and whenever the panel opens. The Display setting `motion`
 // ("system" | "reduced") can force reduced motion. Reduced motion zeroes every duration: changes still
 // happen, they just do not move.
+//
+// Animate with NumberAnimation, not an Animator (XAnimator, OpacityAnimator, ...). An Animator only advances
+// while its window draws, so one started in the closed panel never ends and keeps the shell awake.
 QtObject {
   id: root
 

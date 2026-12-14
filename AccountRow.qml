@@ -122,7 +122,7 @@ Ui.BorderSurface {
         opacity: root.spending ? 0.22 : 0
 
         Behavior on opacity {
-          OpacityAnimator { duration: root.motion ? root.motion.duration(root.motion.row) : 0; easing.type: Easing.OutCubic }
+          NumberAnimation { duration: root.motion ? root.motion.duration(root.motion.row) : 0; easing.type: Easing.OutCubic }
         }
       }
 

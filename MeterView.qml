@@ -27,8 +27,9 @@ Loader {
     root.shownOnce = true
   }
 
-  OpacityAnimator {
+  NumberAnimation {
     id: fadeIn
+    property: "opacity"
     from: 0
     to: 1
     easing.type: Easing.OutCubic

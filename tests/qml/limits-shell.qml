@@ -360,6 +360,7 @@ ShellRoot {
     rising.readingAt = now - 50
     check(rising.live.moving && !rising.meter.blocks.sweeping, "reduced motion: spending, yet no sweep")
     check(find(rising, "limitFigure").text === "70%" && !find(rising, "limitDecimals").visible, "no live figure unless asked for")
+    check(find(rising, "limitDecimals").text === "", "and its hidden decimals have nothing to roll")
     rising.liveFigure = true
     check(find(rising, "limitFigure").text === "70" && find(rising, "limitDecimals").text === ".50%",
       "live figure: the reading plus 50 s at 0.01%/s")

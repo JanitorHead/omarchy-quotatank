@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- **Animations end while the panel is closed.** A number that changed in the closed panel started a roll that never finished, and kept the shell waking up until the panel was opened. Qt's Animator types only advance while their window draws, so every animation is now a `NumberAnimation`, which does not depend on it. The Live figure's decimals no longer roll while that option is off.
+
 ## 3.3.1
 
 Quotatank 3.3.1 brings the README's images up to 3.3.0; the widget is unchanged from 3.3.0.

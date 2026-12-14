@@ -115,7 +115,7 @@ Item {
         opacity: root.allUsedUp ? 0 : 1
 
         Behavior on opacity {
-          OpacityAnimator { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.InOutCubic }
+          NumberAnimation { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.InOutCubic }
         }
 
         // Soft accent glow behind each counted dot whose account is spending, under every ring.
@@ -138,7 +138,7 @@ Item {
             opacity: shown ? 1 : 0
 
             Behavior on opacity {
-              OpacityAnimator { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.InOutCubic }
+              NumberAnimation { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.InOutCubic }
             }
 
             ShapePath {
@@ -232,7 +232,7 @@ Item {
               opacity: slot.filled && root.mode === "together" ? 1 : 0
 
               Behavior on opacity {
-                OpacityAnimator { duration: root.duration(root.motion ? root.motion.micro : 0); easing.type: Easing.OutCubic }
+                NumberAnimation { duration: root.duration(root.motion ? root.motion.micro : 0); easing.type: Easing.OutCubic }
               }
             }
 
@@ -261,8 +261,9 @@ Item {
                   duration: root.duration(root.motion ? root.motion.ping : 0)
                   easing.type: Easing.OutCubic
                 }
-                OpacityAnimator {
+                NumberAnimation {
                   target: pingRing
+                  property: "opacity"
                   from: 0.9
                   to: 0
                   duration: root.duration(root.motion ? root.motion.ping : 0)
@@ -289,10 +290,10 @@ Item {
           opacity: shown ? 1 : 0
 
           Behavior on x {
-            XAnimator { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.InOutCubic }
+            NumberAnimation { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.InOutCubic }
           }
           Behavior on opacity {
-            OpacityAnimator { duration: root.duration(root.motion ? root.motion.micro : 0); easing.type: Easing.OutCubic }
+            NumberAnimation { duration: root.duration(root.motion ? root.motion.micro : 0); easing.type: Easing.OutCubic }
           }
           Behavior on color {
             ColorAnimation { duration: root.duration(root.motion ? root.motion.micro : 0) }
@@ -314,7 +315,7 @@ Item {
         opacity: shown ? 1 : 0
 
         Behavior on opacity {
-          OpacityAnimator { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.InOutCubic }
+          NumberAnimation { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.InOutCubic }
         }
 
         ShapePath {
@@ -384,7 +385,7 @@ Item {
         NumberAnimation { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.OutCubic }
       }
       Behavior on opacity {
-        OpacityAnimator { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.OutCubic }
+        NumberAnimation { duration: root.duration(root.motion ? root.motion.row : 0); easing.type: Easing.OutCubic }
       }
 
       PlainText {

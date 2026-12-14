@@ -1533,9 +1533,10 @@ Ui.Panel {
             opacity: 0
             visible: flashAnimation.running
 
-            OpacityAnimator {
+            NumberAnimation {
               id: flashAnimation
               target: flashFill
+              property: "opacity"
               from: 1
               to: 0
               duration: root.motion.duration(root.motion.flash)
@@ -1551,7 +1552,7 @@ Ui.Panel {
             opacity: providerChip.stale ? 0.5 : 1
 
             Behavior on opacity {
-              OpacityAnimator { duration: root.motion.duration(root.motion.row); easing.type: Easing.InOutCubic }
+              NumberAnimation { duration: root.motion.duration(root.motion.row); easing.type: Easing.InOutCubic }
             }
 
             Item {
@@ -2041,15 +2042,17 @@ Ui.Panel {
 
             ParallelAnimation {
               id: detailSwapAnimation
-              OpacityAnimator {
+              NumberAnimation {
                 target: detailColumn
+                property: "opacity"
                 from: 0
                 to: 1
                 duration: root.motion.duration(root.motion.row)
                 easing.type: Easing.OutCubic
               }
-              XAnimator {
+              NumberAnimation {
                 target: detailColumn
+                property: "x"
                 from: root.detailSlideFrom
                 to: 0
                 duration: root.motion.duration(root.motion.row)

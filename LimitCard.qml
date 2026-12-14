@@ -167,7 +167,9 @@ Ui.BorderSurface {
           visible: root.figureLive
           anchors.left: limitFigure.right
           anchors.baseline: limitFigure.baseline
+          // Empty while hidden: the estimate keeps moving, and its digits would roll unseen.
           text: {
+            if (!root.figureLive) return ""
             var cents = root.liveHundredths % 100
             return "." + (cents < 10 ? "0" : "") + cents + "%"
           }

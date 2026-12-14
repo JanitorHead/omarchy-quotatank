@@ -324,7 +324,7 @@ Item {
 
         Behavior on x {
           enabled: root.morphing && bar.animated && !bar.leaving
-          XAnimator { duration: root.morphMs; easing.type: Easing.InOutCubic }
+          NumberAnimation { duration: root.morphMs; easing.type: Easing.InOutCubic }
         }
         Behavior on width {
           enabled: root.morphing && bar.animated && !bar.leaving
@@ -332,7 +332,7 @@ Item {
         }
         Behavior on opacity {
           enabled: bar.animated
-          OpacityAnimator {
+          NumberAnimation {
             duration: bar.leaving ? root.rowMs : root.morphMs
             easing.type: bar.leaving ? Easing.InCubic : Easing.OutCubic
           }
@@ -384,7 +384,7 @@ Item {
                 }
               }
               Behavior on opacity {
-                OpacityAnimator { duration: root.microMs; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: root.microMs; easing.type: Easing.OutCubic }
               }
             }
           }
@@ -450,7 +450,7 @@ Item {
       padding: Style.spacing.md
 
       Behavior on opacity {
-        OpacityAnimator {
+        NumberAnimation {
           duration: !root.motion ? 0 : root.motion.duration(readout.shown ? root.motion.popIn : root.motion.popOut)
           easing.type: readout.shown ? Easing.OutCubic : Easing.InCubic
         }

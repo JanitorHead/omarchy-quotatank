@@ -243,9 +243,10 @@ Item {
           font.features: ({ "tnum": 1 })
         }
 
-        YAnimator {
+        NumberAnimation {
           id: roll
           target: digitColumn
+          property: "y"
           easing.type: root.motion ? root.motion.easeEnter : Easing.OutCubic
           onRunningChanged: {
             // A digit torn down mid-roll stops its animator after the number is gone.
@@ -263,15 +264,17 @@ Item {
     property real offset: 0
     property int duration: 350
 
-    YAnimator {
+    NumberAnimation {
       target: cellRow
+      property: "y"
       from: slide.offset
       to: 0
       duration: slide.duration
       easing.type: root.motion ? root.motion.easeEnter : Easing.OutCubic
     }
-    OpacityAnimator {
+    NumberAnimation {
       target: cellRow
+      property: "opacity"
       from: 0
       to: 1
       duration: slide.duration

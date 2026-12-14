@@ -116,7 +116,7 @@ Column {
       onActiveFocusChanged: if (root.interactive) root.focusRequested(activeFocus ? modelData : "")
 
       Behavior on opacity {
-        OpacityAnimator { duration: root.microMs; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: root.microMs; easing.type: Easing.OutCubic }
       }
 
       Rectangle {

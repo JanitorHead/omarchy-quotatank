@@ -221,6 +221,12 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn('iconText: "󰒓"', panel)
         self.assertIn("accountDetails: root.accountTooltip(root.provider)", panel)
 
+    def test_no_animation_waits_for_its_window_to_draw(self):
+        # An Animator only advances while its window draws: one started in the closed panel never ends.
+        for path in sorted(ROOT.glob("*.qml")):
+            self.assertNotRegex(path.read_text(), r"(?m)^[^/\n]*\b(X|Y|Opacity|Rotation|Scale|Uniform)Animator\b",
+                                f"{path.name}: use a NumberAnimation")
+
 
 if __name__ == "__main__":
     unittest.main()

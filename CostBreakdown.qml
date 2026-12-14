@@ -209,13 +209,13 @@ Column {
 
         Behavior on y {
           enabled: root.populated
-          YAnimator { duration: root.rowMs; easing.type: Easing.InOutCubic }
+          NumberAnimation { duration: root.rowMs; easing.type: Easing.InOutCubic }
         }
 
         SequentialAnimation {
           id: enter
           PauseAnimation { duration: row.delay }
-          OpacityAnimator { target: row; from: 0; to: 1; duration: root.rowMs; easing.type: Easing.OutCubic }
+          NumberAnimation { target: row; property: "opacity"; from: 0; to: 1; duration: root.rowMs; easing.type: Easing.OutCubic }
         }
         Component.onCompleted: {
           lastIndex = index

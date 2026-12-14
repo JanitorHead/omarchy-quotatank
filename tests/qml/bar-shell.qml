@@ -17,6 +17,8 @@ ShellRoot {
   property var stage: null
   property var motion: null
   property var number: null
+  property var closedStage: null
+  property var closedNumber: null
   property var dots: null
   property var cardWindow: null
   property var card: null
@@ -159,6 +161,27 @@ ShellRoot {
       if (number.rolling) return false
       check(number.renderedText() === "100%", "a longer value slides in whole, got " + number.renderedText())
       number.text = "9%"
+      return true
+    },
+    // The closed panel: its window never draws, and a reading still changes the numbers in it.
+    function () {
+      root.closedStage = Qt.createQmlObject('import QtQuick; import Quickshell; FloatingWindow { visible: false; '
+        + 'property alias host: host; Item { id: host; anchors.fill: parent } }', root, "closedStage")
+      root.closedNumber = create("RollingNumber.qml", closedStage.host, { text: "71%", motion: motion })
+      closedNumber.text = "72%"
+      check(closedNumber.rolling, "a digit rolls in the closed panel too")
+      return true
+    },
+    function () {
+      if (closedNumber.rolling) return waited < 50 ? false : check(false, "a roll ends while the panel is closed")
+      check(closedNumber.renderedText() === "72%", "and settles on the new value, got " + closedNumber.renderedText())
+      closedNumber.text = "100%"
+      return true
+    },
+    function () {
+      if (closedNumber.rolling) return waited < 50 ? false : check(false, "a slide ends while the panel is closed")
+      check(closedNumber.renderedText() === "100%", "a longer value slides in whole, got " + closedNumber.renderedText())
+      closedStage.destroy()
       return true
     },
     function () {
