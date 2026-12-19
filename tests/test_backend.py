@@ -327,6 +327,23 @@ done
                 usage.http_json("https://example", {}, 1)
         self.assertEqual(raised.exception.kind, "malformed")
 
+    def test_a_refusal_keeps_its_json_reply_for_the_reader(self):
+        body = io.BytesIO(b'{"error": {"type": "EntitlementError"}, "metadata": {"reason": "ended"}}')
+        refusal = urllib.error.HTTPError("https://example", 403, "forbidden", {}, body)
+        with mock.patch.object(usage.urllib.request.OpenerDirector, "open", side_effect=refusal):
+            with self.assertRaises(usage.ProviderFailure) as raised:
+                usage.http_json("https://example", {}, 1)
+        self.assertEqual((raised.exception.kind, raised.exception.http_status), ("expired", 403))
+        self.assertEqual(raised.exception.reply["metadata"], {"reason": "ended"})
+        self.assertNotIn("EntitlementError", raised.exception.message)
+
+        oversized = urllib.error.HTTPError("https://example", 401, "unauthorized", {},
+                                           io.BytesIO(b"{" + b" " * usage.MAX_REFUSAL_BYTES + b"}"))
+        with mock.patch.object(usage.urllib.request.OpenerDirector, "open", side_effect=oversized):
+            with self.assertRaises(usage.ProviderFailure) as raised:
+                usage.http_json("https://example", {}, 1)
+        self.assertEqual((raised.exception.kind, raised.exception.reply), ("expired", {}))
+
     def test_http_response_body_is_bounded_before_json_parsing(self):
         response = mock.MagicMock()
         body = response.__enter__.return_value = io.BytesIO(b"x" * (usage.MAX_HTTP_RESPONSE_BYTES + 4096))

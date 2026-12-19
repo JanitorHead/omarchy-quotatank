@@ -258,7 +258,7 @@ Sign in to each tool the way you already do, or from Quotatank: **Sign in** open
 | GitHub Copilot | `gh auth login`, or the Copilot sign-in of your editor | Monthly chat, completions, and premium request allowances |
 | Cursor | The Cursor app, or `cursor-agent login` | The monthly plan allowance and on-demand spend |
 | Kimi Code | `kimi login` | Weekly and 5-hour limits |
-| OpenCode Go | `opencode auth login` with OpenCode Console or a Go key, or `OPENCODE_GO_API_KEY` | 5-hour, weekly, and monthly limits |
+| OpenCode Go | `opencode auth login opencode` with an OpenCode account, a Go key, or `OPENCODE_GO_API_KEY` | 5-hour, weekly, and monthly limits |
 | Grok CLI | `grok login` | The billing-period allowance |
 | Kiro | `kiro-cli login` | Monthly credits and overage |
 | JetBrains AI | AI Assistant in any JetBrains IDE | The monthly quota and top-up credits, read from the IDE's own files |

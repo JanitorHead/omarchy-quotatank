@@ -27,6 +27,10 @@ USAGE = {"usage": {
     "weekly": {"status": "ok", "percent": 30, "resetsAt": "2026-10-26T00:00:00.000Z"},
     "monthly": {"status": "ok", "percent": 4, "resetsAt": "2026-11-18T19:44:31.000Z"},
 }}
+# The 403 recorded from OpenCode on 2026-12-19, once a workspace's Go subscription had ended.
+ENDED = {"type": "error", "error": {"type": "EntitlementError", "message": "Your OpenCode Go subscription has ended."},
+         "metadata": {"workspace": "wrk_example", "reason": "ended", "product": "go",
+                      "action": {"kind": "renew", "url": "https://opencode.ai/console/wrk_example/go?comeback=1"}}}
 DAY_MS = 86_400_000
 
 
@@ -64,14 +68,20 @@ class OpenCodeTests(unittest.TestCase):
     def save_legacy(self, key: str) -> None:
         (self.data / "auth.json").write_text(json.dumps({"opencode-go": {"type": "api", "key": key}}))
 
-    def fetch(self, accepted: set[str]):
-        """The reading, and the headers of each request; tokens outside `accepted` get a 401."""
+    def fetch(self, accepted: set[str], ended: frozenset[str] = frozenset()):
+        """The reading, and the headers of each request; tokens outside `accepted` get a 401, and those in `ended`
+        the 403 OpenCode sends once the workspace's Go subscription is over."""
         sent: list[dict[str, str]] = []
 
         def reply(url, headers, timeout):
             self.assertEqual(url, URL)
             sent.append(headers)
-            if headers["Authorization"].removeprefix("Bearer ") not in accepted:
+            token = headers["Authorization"].removeprefix("Bearer ")
+            if token in ended:
+                failure = usage.ProviderFailure("expired", "The saved sign-in is no longer accepted.", 403)
+                failure.reply = ENDED
+                raise failure
+            if token not in accepted:
                 raise usage.ProviderFailure("expired", "The saved sign-in is no longer accepted.")
             return USAGE
 
@@ -104,9 +114,9 @@ class OpenCodeTests(unittest.TestCase):
     def test_an_expired_key_says_a_new_sign_in_will_not_renew_it(self):
         self.save(("opencode-go", {"type": "key", "key": "sk-expired"}, None, 1))
         result, _ = self.fetch(set())
-        self.assertEqual((result["errorKind"], result["authCommand"]), ("expired", "opencode auth login"))
+        self.assertEqual((result["errorKind"], result["authCommand"]), ("expired", "opencode auth login opencode"))
         self.assertIn("does not renew a key", result["message"])
-        self.assertIn("OpenCode Console", result["message"])
+        self.assertIn("choose OpenCode account", result["message"])
         self.assertNotIn("sk-expired", json.dumps(result))
 
     def test_an_expired_console_sign_in_is_never_sent(self):
@@ -115,6 +125,29 @@ class OpenCodeTests(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertEqual(result["errorKind"], "expired")
         self.assertIn("Open OpenCode to renew it", result["message"])
+
+    def test_an_expired_sign_in_and_a_rejected_key_are_both_named(self):
+        # OpenCode stopped renewing the account sign-in, and the key the reading fell back to then expired.
+        self.save(("opencode", console("st_stale", self.now_ms - DAY_MS), 1, 2),
+                  ("opencode-go", {"type": "key", "key": "sk-expired"}, None, 1))
+        result, sent = self.fetch(set())
+        self.assertEqual([headers["Authorization"] for headers in sent], ["Bearer sk-expired"])
+        self.assertEqual((result["errorKind"], result["authCommand"]), ("expired", "opencode auth login opencode"))
+        self.assertIn("account sign-in has expired", result["message"])
+        self.assertIn("rejected the saved key", result["message"])
+        self.assertIn("choose OpenCode account", result["message"])
+
+    def test_an_ended_go_subscription_reads_as_ended_not_as_a_sign_in_to_redo(self):
+        self.save(("opencode", console("st_active", self.now_ms + DAY_MS), 1, 2),
+                  ("opencode-go", {"type": "key", "key": "sk-expired"}, None, 1))
+        result, sent = self.fetch(set(), ended=frozenset({"st_active"}))
+        self.assertEqual(len(sent), 2, "the key may reach a workspace whose plan is live")
+        self.assertEqual((result["status"], result["subscription"]), ("ok", {"ended": True}))
+        self.assertEqual((result["plan"], result["account"], result["windows"]), ("OpenCode Go", "dev@example.com", []))
+
+        self.save(("opencode-go", {"type": "key", "key": "sk-live"}, 1, 5))
+        result, _ = self.fetch({"sk-live"}, ended=frozenset({"st_active"}))
+        self.assertNotIn("subscription", result, "a sign-in whose plan is live wins over an ended one")
 
     def test_opencode_1_auth_json_key_still_reads(self):
         self.save_legacy("sk-legacy")
@@ -151,7 +184,7 @@ class OpenCodeTests(unittest.TestCase):
         sqlite3.connect(self.data / "opencode.db").close()  # an OpenCode 1 store: no credential table
         result, sent = self.fetch(set())
         self.assertEqual(sent, [])
-        self.assertEqual((result["errorKind"], result["authCommand"]), ("no_credentials", "opencode auth login"))
+        self.assertEqual((result["errorKind"], result["authCommand"]), ("no_credentials", "opencode auth login opencode"))
         self.assertFalse(usage.detect_opencode())
 
         self.save_legacy("sk-legacy")

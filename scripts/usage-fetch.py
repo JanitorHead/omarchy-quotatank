@@ -127,7 +127,7 @@ AUTH_COMMANDS = {
     "claude": "claude auth login",
     "codex": "codex login",
     "kimi": "kimi login",
-    "opencode": "opencode auth login",
+    "opencode": "opencode auth login opencode",
     "antigravity": "agy",
     "gemini": "gemini",
     "copilot": "gh auth login",
@@ -205,6 +205,7 @@ HISTORY_SCHEMA_VERSION = 2  # v1 kept one provider-wide series with no window id
 WINDOW_HEARTBEAT_SECONDS = 30 * 60  # an unchanged window is re-recorded this often, so flat use is not stale.
 MAX_LOCAL_JSON_BYTES = 2 * 1024 * 1024
 MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_REFUSAL_BYTES = 64 * 1024  # a 401/403 body is kept only to tell refusals apart (ProviderFailure.reply)
 MAX_CODEX_RPC_LINE_BYTES = 2 * 1024 * 1024
 CODEX_RPC_READ_BYTES = 64 * 1024
 MAX_CLIPROXY_ACCOUNTS = 32
@@ -222,6 +223,9 @@ class ProviderFailure(Exception):
         self.kind = kind
         self.message = clean_message(message)
         self.http_status = http_status
+        # The JSON object a refusing server sent (401/403 from http_json), for a reader that tells refusals apart.
+        # Never shown: only `message` is display-safe.
+        self.reply: dict[str, Any] = {}
 
 
 def now_iso() -> str:
@@ -426,9 +430,19 @@ def http_json(url: str, headers: dict[str, str], timeout: float, body: Any = Non
                     "malformed", "The provider returned unexpectedly large usage data."
                 )
     except urllib.error.HTTPError as exc:
-        exc.close()
-        if exc.code in (401, 403):
+        refused = exc.code in (401, 403)
+        reply = b""
+        try:
+            if refused and exc.fp is not None:
+                reply = read_capped(exc, MAX_REFUSAL_BYTES, deadline)
+        except (TimeoutError, OSError, AttributeError, ValueError):
+            pass  # The status alone still classifies the refusal.
+        finally:
+            exc.close()
+        if refused:
             failure = ProviderFailure("expired", "The saved sign-in is no longer accepted.", exc.code)
+            if len(reply) <= MAX_REFUSAL_BYTES:
+                failure.reply = json_object(reply.decode("utf-8", errors="replace"))
         elif exc.code == 429:
             failure = ProviderFailure("rate_limited", "The provider is rate limiting usage checks.", exc.code)
         else:
@@ -1398,11 +1412,13 @@ def fetch_kimi(timeout: float) -> dict[str, Any]:
 # OpenCode CLI owns and Quotatank never writes back or refreshes. OpenCode 2 keeps sign-ins in the
 # `credential` table of its SQLite store, one active account per integration; it imported the
 # older auth.json once and no longer writes it. Two integrations reach the Go plan: `opencode`,
-# OpenCode Console (a device sign-in that OpenCode refreshes itself, or a service-account key),
-# and `opencode-go`, a Go API key. The Console sign-in goes first because a key expires for good:
-# signing in again does not renew it. A Console request names its organization in `x-org-id`, as
-# OpenCode's own (packages/core/src/plugin/provider/opencode.ts). The edge in front of opencode.ai
-# answers 403 to Python's default User-Agent, so the probe identifies itself.
+# an OpenCode account (a device sign-in that OpenCode refreshes itself, or a service-account key),
+# and `opencode-go`, a Go API key. The account goes first because a key expires for good: signing
+# in again does not renew it. OpenCode 2.5's picker preselects OpenCode Go, which asks for a new
+# key, so the sign-in command names the `opencode` integration. An account request names its
+# organization in `x-org-id`, as OpenCode's own (packages/core/src/plugin/provider/opencode.ts).
+# The edge in front of opencode.ai answers 403 to Python's default User-Agent, so the probe
+# identifies itself.
 
 OPENCODE_DEFAULT_API_BASE = "https://opencode.ai"
 OPENCODE_USAGE_PATH = "/zen/go/v1/usage"
@@ -1417,14 +1433,17 @@ OPENCODE_INTEGRATIONS = ("opencode", "opencode-go")
 OPENCODE_ACTIVE_CREDENTIAL = (
     "SELECT value FROM credential WHERE integration_id = ? ORDER BY active IS 1 DESC, time_updated DESC LIMIT 1"
 )
-OPENCODE_SIGN_IN = "Run `opencode auth login` and choose OpenCode Console."
+OPENCODE_SIGN_IN = "Run `opencode auth login opencode` and choose OpenCode account."
+OPENCODE_KEY_REJECTED = "OpenCode Go rejected the saved key: it has expired, or its account has no Go plan."
 OPENCODE_REJECTED = {
-    "console": "OpenCode Console no longer accepts this sign-in. " + OPENCODE_SIGN_IN,
-    "key": "OpenCode Go rejected the saved key: it has expired, or its account has no Go plan. Signing in "
-           "again does not renew a key. " + OPENCODE_SIGN_IN,
+    "console": "OpenCode no longer accepts the OpenCode account sign-in. " + OPENCODE_SIGN_IN,
+    "key": OPENCODE_KEY_REJECTED + " Signing in again does not renew a key. " + OPENCODE_SIGN_IN,
 }
-OPENCODE_CONSOLE_EXPIRED = ("The OpenCode Console sign-in has expired. Open OpenCode to renew it, or run "
-                            "`opencode auth login` and choose OpenCode Console.")
+OPENCODE_CONSOLE_EXPIRED = ("The OpenCode account sign-in has expired. Open OpenCode to renew it, or run "
+                            "`opencode auth login opencode` and choose OpenCode account.")
+# Both gone at once: the key's rejection shows too, since signing in to the account is then the only way back.
+OPENCODE_BOTH_EXPIRED = ("The OpenCode account sign-in has expired, and " + OPENCODE_KEY_REJECTED
+                         + " Signing in again does not renew a key. " + OPENCODE_SIGN_IN)
 
 
 def opencode_saved_login(integration: str, value: Any, now_ms: float) -> dict[str, str] | None:
@@ -1520,6 +1539,14 @@ def parse_opencode_usage(payload: Any) -> list[dict[str, Any]]:
     return windows
 
 
+def opencode_go_ended(failure: ProviderFailure) -> bool:
+    """Whether OpenCode refused the read because the workspace's Go subscription is over (a 403
+    `EntitlementError` whose metadata says `reason: "ended"` for `product: "go"`), not the sign-in."""
+    error, metadata = failure.reply.get("error"), failure.reply.get("metadata")
+    return (isinstance(error, dict) and error.get("type") == "EntitlementError" and isinstance(metadata, dict)
+            and metadata.get("reason") == "ended" and metadata.get("product") == "go")
+
+
 @provider_detector("opencode")
 def detect_opencode() -> bool:
     return bool(opencode_logins())
@@ -1537,6 +1564,7 @@ def fetch_opencode(timeout: float) -> dict[str, Any]:
         return error_provider(provider_id, "no_credentials", "No OpenCode Go sign-in was found. " + OPENCODE_SIGN_IN)
     deadline = time.monotonic() + timeout
     rejected: list[str] = []
+    ended: dict[str, str] | None = None
     try:
         url = opencode_api_base() + OPENCODE_USAGE_PATH
         for login in usable:
@@ -1552,7 +1580,11 @@ def fetch_opencode(timeout: float) -> dict[str, Any]:
             except ProviderFailure as exc:
                 if exc.kind != "expired":
                     raise
-                rejected.append(login["kind"])  # The next saved sign-in may still be accepted.
+                # The next saved sign-in may still be accepted, or reach a workspace whose plan is live.
+                if opencode_go_ended(exc):
+                    ended = ended or login
+                else:
+                    rejected.append(login["kind"])
                 continue
             result = base_provider(provider_id)
             result.update(
@@ -1564,7 +1596,14 @@ def fetch_opencode(timeout: float) -> dict[str, Any]:
             return result
     except ProviderFailure as exc:
         return failure_provider(provider_id, exc)
-    message = OPENCODE_CONSOLE_EXPIRED if console_expired else OPENCODE_REJECTED[rejected[0]]
+    if ended:
+        result = base_provider(provider_id)
+        result.update(plan="OpenCode Go", account=ended["account"], source="OpenCode Go usage API")
+        return mark_subscription_ended(result)
+    if console_expired:
+        message = OPENCODE_BOTH_EXPIRED if "key" in rejected else OPENCODE_CONSOLE_EXPIRED
+    else:
+        message = OPENCODE_REJECTED[rejected[0]]
     return error_provider(provider_id, "expired", message)
 
 

@@ -4,6 +4,13 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- **An ended OpenCode Go subscription reads "Subscription ended".** OpenCode refuses the usage read with a 403 once a workspace's Go plan is over; Quotatank took that for a rejected sign-in and asked to sign in again, which cannot fix it. The account now reads as ended, like Kilo Pass, Xiaomi MiMo and Alibaba, unless another saved sign-in still reads a live plan.
+- **OpenCode Go's Sign in reaches the right sign-in.** OpenCode 2.5's picker starts on OpenCode Go, which asks for a new API key, and no longer lists "OpenCode Console". Sign in now opens `opencode auth login opencode`, and the message says to choose OpenCode account. When the account sign-in has expired and the saved Go key is rejected too, the message names both: it used to mention only the account, though the key had kept the reading going.
+
 ## 3.3.2
 
 Quotatank 3.3.2 ends every animation while the panel is closed, so it no longer keeps the shell awake.

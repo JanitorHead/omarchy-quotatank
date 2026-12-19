@@ -60,7 +60,7 @@ An error record from an HTTP failure carries the response's status as `httpStatu
 
 `windows[].used` and `remaining` are percentages, or `null` when the provider reports the window but not how much of it is used (for example an Antigravity model group without a remaining fraction). The UI shows such a window without a meter, never as 0%.
 
-`subscription` is `{"ended": true}` on a provider or account reading whose subscription the provider says is over: Kilo Code's Kilo Pass `status` is anything other than `active`, `past_due` or `trialing`; Xiaomi MiMo's Token Plan reports `expired`; every Alibaba Coding Plan instance has a status in `EXPIRED`, `INVALID`, `INACTIVE`, `DISABLED`, `TERMINATED` or `STOPPED`, or `isActive: false`. The reading stays `ok` and keeps its balance and credits, but carries none of the subscription's windows (the Kilo Pass month, MiMo's plan credits, Alibaba's quotas). Readings that only say there is no subscription (Muse Code, Chutes) keep their notice. The panel shows an ended account as "Subscription ended" and leaves it out of least headroom, the runway and limit notices. Money it still holds stays: the chip and the tile show it, as for a pay-as-you-go account, and a low balance still notifies; without money they read `ended`. Together, the chip shows an account of the pool; one at a time, the account in use, ended or not.
+`subscription` is `{"ended": true}` on a provider or account reading whose subscription the provider says is over: Kilo Code's Kilo Pass `status` is anything other than `active`, `past_due` or `trialing`; Xiaomi MiMo's Token Plan reports `expired`; every Alibaba Coding Plan instance has a status in `EXPIRED`, `INVALID`, `INACTIVE`, `DISABLED`, `TERMINATED` or `STOPPED`, or `isActive: false`; OpenCode answers a sign-in with a 403 `EntitlementError` whose `metadata` says `reason` `"ended"` for `product` `"go"`, and no other saved sign-in reads a live plan. The reading stays `ok` and keeps its balance and credits, but carries none of the subscription's windows (the Kilo Pass month, MiMo's plan credits, Alibaba's quotas, OpenCode Go's three windows). Readings that only say there is no subscription (Muse Code, Chutes) keep their notice. The panel shows an ended account as "Subscription ended" and leaves it out of least headroom, the runway and limit notices. Money it still holds stays: the chip and the tile show it, as for a pay-as-you-go account, and a low balance still notifies; without money they read `ended`. Together, the chip shows an account of the pool; one at a time, the account in use, ended or not.
 
 Codex's accounts check adds `source` `"provider"`. `ended` is `true` when Codex lists a last active subscription for the account and reports no active entitlement, and once its `endsAt` has passed, whether the answer is new or saved. A ChatGPT Free account never ends. `endsAt` (Unix seconds) appears only when that last subscription is set not to renew (`will_renew` exactly `false`), and is the entitlement's `cancels_at`, else its `expires_at`. An answer with no entry for the account, or no entitlement, is a failed check. The check is skipped, and nothing is saved, when less than two seconds of the timeout budget remain. It is asked at most once every six hours per account, and its answer is saved in `subscriptions/codex-<sha256>.json` in the state folder. A failed check keeps the last answer and still waits six hours.
 
@@ -78,15 +78,15 @@ The `opencode` provider is a direct HTTPS call rather than a CLI RPC: OpenCode's
 Go usage endpoint returns one window per plan period, mapped to `session`
 (5 hours), `weekly` (7 days), and `monthly` (30 days) with `percent` as the used
 share and ISO `resetsAt` timestamps. The sign-in is `OPENCODE_GO_API_KEY` /
-`OPENCODE_API_KEY` when set; otherwise the active OpenCode Console account
-(Bearer access token plus `x-org-id`) and the OpenCode Go key from OpenCode 2's
+`OPENCODE_API_KEY` when set; otherwise the active OpenCode account (Bearer
+access token plus `x-org-id`) and the OpenCode Go key from OpenCode 2's
 `credential` table, then the key in OpenCode 1's `auth.json`, tried in that order
-until one is accepted. A Console reading sets `account` to the account's email.
+until one is accepted. An account reading sets `account` to the account's email.
 `OPENCODE_API_BASE_URL` may override the endpoint and must be `https`. The request
 identifies itself with a plugin User-Agent because the endpoint rejects Python's
-default agent. When every sign-in is rejected, or the only one is a Console
-sign-in past its expiry, the result is `expired` with `opencode auth login` as
-the command.
+default agent. When every sign-in is rejected, or the only one is an account
+sign-in past its expiry, the result is `expired` with `opencode auth login opencode`
+as the command; an expired account sign-in and a rejected key are both named.
 
 `barWindow` and `barWindowSecondary` are display-only settings: they select which reported
 windows supply a menu-bar chip's lines. `barWindow` falls back to the provider's most restrictive
