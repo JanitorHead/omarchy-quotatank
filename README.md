@@ -10,7 +10,7 @@
 
 </div>
 
-![The menu bar chips above the Limits panel: tiles for Claude, Codex, Kimi, and OpenCode, two Claude accounts with Work spending now and in use and Personal with room and a Use button, the headline 5-hour limit runs out in 1h 11m, limit cards with a dashed forecast, and a runway card where Personal takes over when Work runs out; beside it the Costs tab with a total 15% above the previous 30 days, a daily chart, providers, a model breakdown, and a heatmap of when you spend](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/hero.png)
+![The menu bar chips above the Limits panel: tiles for Claude, Codex, Kimi, and OpenCode, two Claude accounts with Work spending now and in use and Personal with room and a Use button, a large 1h 12m until the 5-hour limit runs out, limits with a dashed forecast, and a runway where Personal takes over when Work runs out; beside it the Costs tab with a total 58% above the previous 30 days, a daily chart, providers, a model breakdown, and a heatmap of when you spend](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/hero.png)
 
 Quotatank reads the plan limits and prepaid balances of **50 AI coding providers** with the sign-ins and keys you already have, on this computer and on the other computers you reach over SSH: several accounts per provider, every account behind a **CLIProxyAPI** server, and everything **omp (Oh My Pi)** is signed in to. A second tab shows what your coding agents would cost at API rates, by day, model, project, and subagent.
 
@@ -82,7 +82,7 @@ The built-in `omarchy.agents` widget can run alongside Quotatank. To keep only Q
 
 ## Several accounts at a glance
 
-![Three views: the hover card over the Claude chip listing Work in use and spending now and Personal idle, each with a trend and 5-hour and weekly meters; four Claude accounts used together through omp, with Lab in reserve, Work holding a banked Fable reset, Personal marked next with its end date and what it leaves over, the ended Old Pro last, omp's routing naming the next session and warning that omp still signs in with Old Pro, and Personal's detail with what its weekly limit leaves over and what comes up; and Limits with every account used up, a clock in the chip, and a runway card with the gap until the reset](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/accounts.png)
+![Three views: the hover card over the Claude chip listing Work in use and spending now and Personal idle, each with a trend and 5-hour and weekly meters; four Claude accounts used together through omp, with Lab in reserve, Work holding a banked reset, Personal marked next with its end date and what it leaves over, the ended Old Pro last, a line naming the next session and another asking to remove Old Pro in omp, and Personal's detail, on track, with what its weekly limit leaves over; and Limits with every account used up, a clock in the chip, and a runway with the gap until the reset](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/accounts.png)
 
 Every source of a second account shows the same way:
 
@@ -102,11 +102,11 @@ In the menu bar, a dot per account sits beside the chip: filled for the account 
 
 Every limit has a meter and a forecast: a dashed stretch after the fill shows where the current pace takes the limit before it resets, red when it runs out first. While the account spends, the block being filled breathes and a glow travels along the forecast, quicker as the pace presses on what is left; the last dash turns red as it lands when the limit runs out first. The fill itself only moves with a new reading. Hover the meter for the pace tick, where even use would be by now, and for the time a point is reached at this pace, or when it was passed. **Live figure** adds two decimals that climb at the current rate between readings. A 5-hour limit projects from its recent rate, newest samples weighing most; weekly and monthly limits blend this window's average with the last 24 hours, so one busy hour does not predict a weekly run-out. Hover a card's status line for how the tick and the projection work.
 
-**Banked resets.** When Anthropic grants Claude a limit reset (a launch reset, say), omp lists it, and each account row with one you can spend now shows a small coin with their count (`1 Fable` when it clears only the Fable weekly limit); a Codex account with banked resets shows its count the same way. The badge dims while that limit is still healthy. Clicking it applies a Codex reset read through CLIProxyAPI; any other badge's tooltip says where to apply it (`omp usage reset`). Under the limits every banked reset is a coin, one row per kind: solid for a **Full reset**, which refills every weekly limit, hollow with an initial for one limit (**Fable only**). It is bright when you can spend it now and dim while it waits, and its row says what it refills, how long it lasts and the day it expires, red in its last three days; for a Codex account read through CLIProxyAPI, **Apply…** spends one after a confirmation.
+**Banked resets.** When Anthropic grants Claude a limit reset (a launch reset, say), omp lists it, and each account row with one you can spend now shows a small coin with their count (`1 Fable` when it clears only the Fable weekly limit); a Codex account with banked resets shows its count the same way. The badge dims while that limit is still healthy. Clicking it applies a Codex reset read through CLIProxyAPI; any other badge's tooltip says where to apply it (`omp usage reset`). Under the limits each kind of banked reset is a row with a coin and how many you have (`×2`): solid for a **Full reset**, which refills every weekly limit, hollow with an initial for one limit (**Fable only**). It is bright when you can spend it now and dim while it waits, and its row says what it refills, how long it lasts and the day it expires, red in its last three days; for a Codex account read through CLIProxyAPI, **Apply…** spends one after a confirmation.
 
 **Left over.** A limit that resets in a day or more shows what it leaves over at reset. Its verdict reads `65% left over · use 27%/day`: what stays unused at this pace, and the pace that spends it. An account row shows the leftover alone (`65% left over`) in place of its plan when no subscription end is near, and joins it to a near end (`Ends 1 Jan · 65% left over`). The deadline is the reset, or the subscription's end when that comes first. Five-hour limits, balances and credits never show it, and it shows only when the current pace would leave at least 5 points unused.
 
-![Work's detail: the weekly limit leaves 32% over at reset at 24% a day, the Fable weekly limit runs out first, and the banked resets show one bright Fable coin ready now and two dim ones for later, each with its days left, to apply in omp](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/coming-up.png)
+![Work's detail: 1d 1h until the Fable weekly limit runs out, the weekly limit leaves 32% over, and the banked resets show one full reset ready with two days left, another for later, and two for Fable only, to apply in omp](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/coming-up.png)
 
 <details>
 <summary>Every status line</summary>
@@ -156,7 +156,7 @@ Clicking a chip opens that provider. A desktop notification fires when a limit o
 
 ## Costs
 
-![Three Costs tabs: the last 30 days with a total 15% above the previous period, a daily chart by provider with quiet weekends, providers, a model breakdown, and an hour-by-day heatmap of a working week; the same tab with OpenAI Codex isolated and the chart rescaled to it; and the breakdown by project](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/costs.png)
+![Three Costs tabs: the last 30 days with a total 58% above the previous period, a daily chart by provider with quiet weekends, providers, a model breakdown, and an hour-by-day heatmap of a working week; the same tab with OpenAI Codex isolated and the chart rescaled to it; and the breakdown by project](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/costs.png)
 
 Costs estimates what your recorded tokens would cost at API rates. It is not a bill, a subscription charge, or a credit balance.
 
@@ -176,7 +176,7 @@ Two lines sit under the account rows when omp runs accounts together. They name 
 
 ## Balances, not just percentages
 
-![OpenRouter's panel with $26.00 used of $100.00, a Balance card with purchases and this week's spend, and a monthly key limit; beside it DeepSeek's balance](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/balance.png)
+![OpenRouter's panel with $26.00 used of $100.00, purchases and this week's spend, and a monthly key limit; beside it DeepSeek's balance](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/balance.png)
 
 Prepaid providers show money: what the account can still spend, which for OpenRouter is the lowest of the balance and every spending limit's allowance. The headline adds how long it lasts at this week's rate, limits that reset become ordinary limit cards with a pace, a CNY-only DeepSeek or Moonshot account shows yuan, and Poe counts points. **Low balance** alerts are amounts in the balance's currency, `5` and `1` by default.
 

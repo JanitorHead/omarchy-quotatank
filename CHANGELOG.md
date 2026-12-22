@@ -4,26 +4,30 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 3.4.0
 
 A new look: one answer first, banked resets as coins, fewer boxes, each fact once, and shorter text everywhere.
 
 ### Changed
 
 - **Limits opens with one large answer.** `7h 35m`, and under it `until the weekly limit runs out`; `On track` when nothing is set to run out, `Used up` with when it is back, or the balance of a prepaid provider.
-- **Banked resets are coins.** One row per kind: a solid coin is a **Full reset**, which refills every weekly limit; a hollow one names its only limit (**Fable only**). Bright when you can use it now, dim while it waits, with the days it has left and when it expires, red in its last three. An account row shows a small coin and its count.
+- **Banked resets are coins.** One row per kind, with how many you have (`×2`): a solid coin is a **Full reset**, which refills every weekly limit; a hollow one names its only limit (**Fable only**). Bright when you can use it now, dim while it waits, with the days it has left and when it expires, red in its last three. An account row shows a small coin and its count.
 - **Limits has fewer boxes.** What you can press is a tinted surface, and only the chosen one is outlined: provider tiles, account rows, and provider cards in Settings. Limits, runway, banked resets, balances and credits are separated by space.
 - **The Costs period and breakdown are switches,** so they no longer look like more page tabs. Settings has an icon per section.
 - **The views, the gear and refresh share one row.** The "Quotatank" title above them is gone.
-- **Each fact shows once.** The line repeating how fast the account drains is gone: every limit already gives its pace.
+- **Each fact shows once.** The line repeating how fast the account drains is gone: every limit already gives its pace. A subscription's near end is on its account row, not in the detail too.
 - **Shorter text.** `65% left over · use 27%/day` instead of `65% left over at reset · use 27%/day to spend it`. omp's warnings say what to do: `Work has ended: remove it in omp.`
 - **Working is silent.** Settings names a provider's plan without `Connected`, and the last cost scan names a source without `Included`; only a problem gets words.
 - **Costs is calmer.** The tabs read Models, Projects and Agents; a model notes its price only when it is custom or missing; **Show all** ends a provider's isolation. What live omp requests added since the last scan is in the total's tooltip, where a line used to come and go.
 - **Settings has fewer explanations and one row per provider under More providers.** What you need while typing a key shows under the key, not in the list.
 
+### Fixed
+
+- The runway's note about the time with nothing left no longer has its own bar drawn through it.
+
 ### Removed
 
-- **The Coming up list.** Its three dates are where you act on them: a reset on its limit, a banked reset's last day on its coin, and the subscription's end beside the plan.
+- **The Coming up list.** Its three dates are where you act on them: a reset on its limit, a banked reset's last day on its coin, and the subscription's end on its account.
 - **First-time hints.** The one-line explanations with **Got it**, and their `hintsDismissed` setting.
 
 ## 3.3.3
