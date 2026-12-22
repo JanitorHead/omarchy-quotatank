@@ -10,20 +10,24 @@ A new look: one answer first, banked resets as coins, fewer boxes, each fact onc
 
 ### Changed
 
-- **Limits opens with one large answer.** `7h 35m`, and under it `until the weekly limit runs out`; `On track` when nothing is set to run out, `Used up` with when it is back, or the balance of a prepaid provider.
-- **Banked resets are coins.** One row per kind, with how many you have (`×2`): a solid coin is a **Full reset**, which refills every weekly limit; a hollow one names its only limit (**Fable only**). Bright when you can use it now, dim while it waits, with the days it has left and when it expires, red in its last three. An account row shows a small coin and its count.
+- **Limits opens with one large answer.** `7h 35m`, and under it `until the weekly limit runs out`; `On track` when nothing is set to run out, `Used up` with when it is back, how much is used while the pace is not known, or the balance of a prepaid provider (what is left, once it is low).
+- **Banked resets are coins.** One row per kind, with how many you have (`×2`): a solid coin is a **Full reset**, which refills every weekly limit; a hollow one is narrower (**Fable only**) or, for Codex, does not say what it refills. Bright when you can use it now, dim while it waits, with the days it has left and when it expires, red in its last three. An account row shows a small coin and its count.
 - **Limits has fewer boxes.** What you can press is a tinted surface, and only the chosen one is outlined: provider tiles, account rows, and provider cards in Settings. Limits, runway, banked resets, balances and credits are separated by space.
 - **The Costs period and breakdown are switches,** so they no longer look like more page tabs. Settings has an icon per section.
 - **The views, the gear and refresh share one row.** The "Quotatank" title above them is gone.
 - **Each fact shows once.** The line repeating how fast the account drains is gone: every limit already gives its pace. A subscription's near end is on its account row, not in the detail too.
 - **Shorter text.** `65% left over · use 27%/day` instead of `65% left over at reset · use 27%/day to spend it`. omp's warnings say what to do: `Work has ended: remove it in omp.`
 - **Working is silent.** Settings names a provider's plan without `Connected`, and the last cost scan names a source without `Included`; only a problem gets words.
-- **Costs is calmer.** The tabs read Models, Projects and Agents; a model notes its price only when it is custom or missing; **Show all** ends a provider's isolation. What live omp requests added since the last scan is in the total's tooltip, where a line used to come and go.
+- **Costs is calmer.** The tabs read Models, Projects and Agents; a model notes its price only when it is custom, missing or reported by the provider; **Show all** ends a provider's isolation. What live omp requests added since the last scan is in the total's tooltip, where a line used to come and go.
 - **Settings has fewer explanations and one row per provider under More providers.** What you need while typing a key shows under the key, not in the list.
+- **The footer has no draining line.** `Next reading in 14 min` already says it.
 
 ### Fixed
 
 - The runway's note about the time with nothing left no longer has its own bar drawn through it.
+- **A reset shows sooner.** Limits are read again when a limit's reset time arrives, once when omp makes a request with an account that read as used up, and when the panel opens on a reading over five minutes old, instead of only at the end of the interval.
+- A banked reset that expires between two readings is no longer shown as ready, and omp's Codex resets that only wait no longer show a badge.
+- The **Rings** meter style says when each limit resets.
 
 ### Removed
 

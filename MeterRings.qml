@@ -149,7 +149,7 @@ Item {
 
           objectName: "ringEntry-" + index
           width: legend.width
-          height: chip.visible ? chip.y + chip.height : verdict.y + verdict.height
+          height: resetLine.y + (resetLine.visible ? resetLine.height : 0)
 
           LiveClaim {
             motion: root.motion
@@ -509,6 +509,20 @@ Item {
             accent: ring.tone
             urgent: root.host ? root.host.urgent : "transparent"
             fontFamily: root.fontFamily
+          }
+
+          PlainText {
+            id: resetLine
+            objectName: "ringReset"
+            visible: text !== ""
+            x: label.x
+            y: (chip.visible ? chip.y + chip.height : verdict.y + verdict.height) + (visible ? Style.spacing.xxs : 0)
+            width: Math.max(0, parent.width - x)
+            text: root.host && ring.row ? root.host.resetLabelOf(ring.row) : ""
+            color: root.host ? root.host.dim : "transparent"
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            elide: Text.ElideRight
           }
         }
       }

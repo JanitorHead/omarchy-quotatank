@@ -200,7 +200,7 @@ ShellRoot {
     var provider = { id: "claude", status: "ok", accounts: [accounts[0], login("personal", { windows: [session(60, 0), weekly(10)] })] }
     runwayCard = create("RunwayCard.qml", { width: 420, motion: motion, nowSeconds: now, names: ["Work", "Personal"],
       counted: [0], runway: UsageLogic.accountRunway(provider, "single", [0], now, [0, 1]) })
-    // Banked resets, one stack of coins per kind: Claude's through omp, and a Codex count that can be applied here.
+    // Banked resets, one row per kind: Claude's through omp, and a Codex count that can be applied here.
     claudeResets = create("BankedResets.qml", { width: 420, nowSeconds: now, account: login("banked", { origin: "omp",
       credits: { resetCreditsAvailable: 6, resetCreditsUsableNow: 1, resetCreditsClears: ["weekly", "Fable weekly"],
         resetCreditsUsableExpiresAt: now + 86400, resetCreditsLater: 5,
@@ -478,14 +478,26 @@ ShellRoot {
         root.check(!w.accountOverview && w.detail === w.provider, "a single account keeps the provider layout")
         root.check(w.limitCards.count === 2 && w.headline.figure !== "", "its cards and headline are as before")
         // The large answer: used up, the tightest limit, all lasting, or nothing when the reading is past its resets.
-        function answer(used, resetsIn) {
-          var line = w.headlineFor({ id: "kimi", status: "ok", windows: [Object.assign(root.weekly(used), { resetsAt: Date.now() / 1000 + resetsIn, samples: [] })] })
+        function answerOf(windows) {
+          var line = w.headlineFor({ id: "kimi", status: "ok", windows: windows })
           return line.figure + "|" + line.caption + "|" + line.urgent
+        }
+        function answer(used, resetsIn) {
+          return answerOf([Object.assign(root.weekly(used), { resetsAt: Date.now() / 1000 + resetsIn, samples: [] })])
         }
         root.check(answer(100, 7300).indexOf("Used up|weekly limit · back in 2h") === 0, "a limit already reached: " + answer(100, 7300))
         root.check(answer(95, 3600) === "95% used|of the weekly limit · lasts until it resets|true", "a tight limit that lasts is not on track: " + answer(95, 3600))
         root.check(answer(10, 3600) === "On track|every limit lasts until it resets|false", "a limit with room: " + answer(10, 3600))
-        root.check(answer(95, -60) === "||false", "a reading past its reset answers nothing: " + answer(95, -60))
+        root.check(answer(95, -60) === "Reset|weekly limit · waiting for the next reading|false", "a reading past its reset waits: " + answer(95, -60))
+        var untimed = { resetsAt: null, samples: [] }
+        root.check(answer(0, 3600) === "On track|every limit lasts until it resets|false", "an unused limit: " + answer(0, 3600))
+        var quiet = Object.assign(root.weekly(85), { id: "session", label: "5-hour limit", windowSeconds: 18000, resetsAt: Date.now() / 1000 + 7200, samples: [] })
+        var roomy = Object.assign(root.weekly(10), { resetsAt: Date.now() / 1000 + 3600, samples: [] })
+        root.check(answerOf([quiet, roomy]) === "85% used|of the 5-hour limit|true", "a limit without a known pace is not said to last: " + answerOf([quiet, roomy]))
+        root.check(answerOf([Object.assign(root.weekly(100), untimed), roomy]) === "Used up|weekly limit|true", "a limit used up without a reset time: "
+          + answerOf([Object.assign(root.weekly(100), untimed), roomy]))
+        root.check(answerOf([Object.assign(root.weekly(40), untimed)]) === "40% used|of the weekly limit|false", "a limit without a reset time says its use")
+        root.check(answerOf([Object.assign(root.weekly(40), untimed, { label: "Pro · Daily limit" })]) === "40% used|of Pro · Daily limit|false", "a model's limit keeps its name")
         // The detail lives in the panel's popup: walk it from its content root.
         var content = w.accountList
         while (content.parent) content = content.parent

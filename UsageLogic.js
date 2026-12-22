@@ -2079,7 +2079,8 @@ function resetIsFull(names, account) {
 // The account's banked resets by kind and state: those usable now, then each group that waits, as {count, ready,
 // clears, expiresAt, day, more}. `day` is when they are lost. Waiting resets a reading does not group (an older
 // reader on another computer) come last without the limits they clear; `more` marks them when named groups precede
-// them. Codex has no split: all of its resets are ready.
+// them. A proxy's Codex reading has no split: all of its resets are ready. A group that expired since the reading
+// is left out.
 var RESET_SOON_SECONDS = 3 * 86400
 
 function accountResetGroups(account, nowSeconds) {
@@ -2091,8 +2092,9 @@ function accountResetGroups(account, nowSeconds) {
     return { count: count, ready: ready, clears: listOrEmpty(clears), expiresAt: known ? expires : null,
       day: known ? dayText(expires, nowSeconds) : "", more: more === true }
   }
+  // Without the split the date is only the first reset's: once it passes, the others are still there.
   if (typeof credits.resetCreditsUsableNow !== "number")
-    return [group(accountResetCount(account), true, [], credits.resetCreditsExpiresAt)]
+    return [group(accountResetCount(account), true, [], credits.resetCreditsExpiresAt > nowSeconds ? credits.resetCreditsExpiresAt : null)]
   var list = []
   if (credits.resetCreditsUsableNow > 0)
     list.push(group(credits.resetCreditsUsableNow, true, credits.resetCreditsClears, credits.resetCreditsUsableExpiresAt))
@@ -2106,11 +2108,11 @@ function accountResetGroups(account, nowSeconds) {
   }
   var later = typeof credits.resetCreditsLater === "number" ? credits.resetCreditsLater : 0
   if (later > grouped) list.push(group(later - grouped, false, [], null, grouped > 0))
-  return list
+  return list.filter(function(entry) { return entry.expiresAt === null || !(entry.expiresAt <= nowSeconds) })
 }
 
 // The groups as the detail draws them, one entry per kind and last day: {name, label, full, refills, ready, later,
-// left, day, soon}. `name` is what the reset is ("Full reset", "Fable only"), `label` marks the coin of one that
+// expiresAt, left, day, soon}. `name` is what the reset is ("Full reset", "Fable only"), `label` marks the coin of one that
 // clears a single limit, `refills` names the limits, `left` is how long it lasts and `soon` its last three days.
 function accountResetKinds(account, nowSeconds) {
   var kinds = []
@@ -2118,7 +2120,7 @@ function accountResetKinds(account, nowSeconds) {
   for (var i = 0; i < groups.length; i++) {
     var group = groups[i]
     var refills = resetClearsText(group.clears)
-    var key = refills + "|" + group.expiresAt
+    var key = Array.prototype.slice.call(group.clears).sort().join("|") + "|" + group.day
     var kind = kinds.filter(function(known) { return known.key === key })[0]
     if (!kind) {
       var full = resetIsFull(group.clears, account)
@@ -2126,17 +2128,21 @@ function accountResetKinds(account, nowSeconds) {
         var bare = String(name).replace(/ weekly$/, "")
         return bare.charAt(0).toUpperCase() + bare.slice(1)
       })
-      var remaining = group.expiresAt === null ? null : Math.max(0, group.expiresAt - nowSeconds)
-      var days = remaining === null ? 0 : Math.floor(remaining / PACE_DAY_SECONDS)
       kind = { key: key, full: full, name: full ? "Full reset" : short.length > 0 ? short.join(" + ") + " only" : "Reset",
         label: full || short.length !== 1 ? "" : short[0] === "Weekly" ? "7d" : short[0] === "5-hour" ? "5h" : short[0].charAt(0),
-        refills: refills, ready: 0, later: 0, day: group.day,
-        left: remaining === null ? "" : (days > 0 ? days + (days === 1 ? " day" : " days") : formatDuration(remaining)) + " left",
-        soon: remaining !== null && remaining <= RESET_SOON_SECONDS }
+        refills: refills, ready: 0, later: 0, day: group.day, expiresAt: group.expiresAt }
       kinds.push(kind)
     }
     if (group.ready) kind.ready += group.count
     else kind.later += group.count
+    if (group.expiresAt !== null) kind.expiresAt = Math.min(kind.expiresAt, group.expiresAt)
+  }
+  // How long each lasts: until the first of that day.
+  for (var k = 0; k < kinds.length; k++) {
+    var remaining = kinds[k].expiresAt === null ? null : kinds[k].expiresAt - nowSeconds
+    var days = remaining === null ? 0 : Math.floor(remaining / PACE_DAY_SECONDS)
+    kinds[k].left = remaining === null ? "" : (days > 0 ? days + (days === 1 ? " day" : " days") : formatDuration(remaining)) + " left"
+    kinds[k].soon = remaining !== null && remaining <= RESET_SOON_SECONDS
   }
   return kinds
 }
@@ -2156,16 +2162,16 @@ function accountResetLines(account, nowSeconds) {
   return accountResetGroups(account, nowSeconds).map(resetGroupLine)
 }
 
-// The badge on an account row: the resets usable now (Claude's count; Codex's when shown) and whether the limits
+// The badge on an account row: the resets usable now (a proxy's Codex count, which has no split) and whether the limits
 // they clear are still above the warning threshold (dimmed when not yet low). Null when the row shows no badge. The
 // tooltip says what every reset clears and when it expires (`accountResetLines`); a badge this widget cannot apply
 // ends it with where the reset is applied (`accountResetNote`).
 function accountResetBadge(account, warningThreshold, nowSeconds) {
   if (!accountResetShown(account)) return null
   var credits = account.credits
-  var claude = account.id === "claude"
-  var usable = claude ? credits.resetCreditsUsableNow : accountResetCount(account)
-  if (typeof usable !== "number" || !(usable > 0)) return null
+  if (account.id === "claude" && typeof credits.resetCreditsUsableNow !== "number") return null
+  var usable = accountResetGroups(account, nowSeconds).reduce(function(sum, group) { return group.ready ? sum + group.count : sum }, 0)
+  if (!(usable > 0)) return null
   var clears = []
   var clearNames = listOrEmpty(credits.resetCreditsClears)
   for (var c = 0; c < clearNames.length; c++) clears.push(String(clearNames[c]))
@@ -2567,14 +2573,14 @@ function costSourceSummary(sources, live) {
   return text !== "" && live ? text + " · live" : text
 }
 
-// What the live omp requests after the scan add to it: cost and tokens per provider, the request count
-// and the newest time. `log` is OmpActivity's request log ([at, provider, costUsd | null, tokens,
+// What the live omp requests after the scan add to it: cost and tokens per provider, and the request count.
+// `log` is OmpActivity's request log ([at, provider, costUsd | null, tokens,
 // source] per request); `scanSeconds` is the scan's `generatedAt`, the moment it started, so a request
 // that arrived while the scan ran still counts until the next scan. Only requests from this computer's
 // sessions count, and only for providers the scan charts, so live growth never shows spend the next
 // scan will not.
 function costLiveTotals(log, scanSeconds, providerIds) {
-  var result = { cost: {}, tokens: {}, requests: 0, lastAt: 0 }
+  var result = { cost: {}, tokens: {}, requests: 0 }
   var since = finiteOrNull(scanSeconds)
   if (since === null) return result
   var list = listOrEmpty(log)
@@ -2585,7 +2591,6 @@ function costLiveTotals(log, scanSeconds, providerIds) {
     if (entry[2] !== null && entry[2] > 0) result.cost[provider] = (result.cost[provider] || 0) + entry[2]
     if (entry[3] > 0) result.tokens[provider] = (result.tokens[provider] || 0) + entry[3]
     result.requests++
-    result.lastAt = Math.max(result.lastAt, entry[0])
   }
   return result
 }
@@ -3070,17 +3075,16 @@ function ompLocalMessage(status) {
   return String(status && status.message || "")
 }
 
-// "omp sessions on this computer" in Settings → Costs → Local history: what the last scan did, in a
-// word or two that fit under the switches.
+// omp's row in Settings → Costs, beside providers that have a switch: `On` like them, or what the last scan could
+// not read.
 function ompLocalCostState(sources, localProviders) {
   if (listOrEmpty(localProviders).length === 0) return "Off"
   var list = listOrEmpty(sources)
   if (list.length === 0) return "Not yet read"
   var source = readingFor(list, "local-omp")
   if (!source) return "None found"
-  var labels = { ok: "Included", partial: "Partial", missing: "None found", failed: "Unavailable",
-    unavailable: "Unavailable", duplicate: "Included" }
-  return labels[source.status] || "Included"
+  var labels = { partial: "Partial", missing: "None found", failed: "Unavailable", unavailable: "Unavailable" }
+  return labels[source.status] || "On"
 }
 
 function ompLiveId(value) {
@@ -4866,12 +4870,51 @@ function readingStale(nowMs, lastSuccessMs, intervalSeconds, refreshFailed, read
   return Number(nowMs) - last > 2 * Math.max(60, Number(intervalSeconds) || 900) * 1000
 }
 
-// How long a panel waits before its next check: the rest of the interval since the last one started, never more
-// than one interval (a check time ahead of the clock, as before network time sets it at boot, is not waited out).
-function refreshDelayMs(nowMs, lastAttemptMs, intervalSeconds) {
-  var interval = Math.max(60, Number(intervalSeconds) || 900) * 1000
+// A check brought forward by a reset still leaves this long after the last one.
+var REFRESH_FLOOR_MS = 60000
+// Opening the panel checks again only after omp's own cache of a reading (five minutes) is over: asking sooner brings
+// nothing newer, and Anthropic answers 429 to frequent usage requests.
+var REFRESH_OPEN_MS = 300000
+// Past a limit's reset time, so the provider has refilled it.
+var RESET_SETTLE_MS = 15000
+
+// How long after one check the next is due: the interval, or sooner when a limit of the reading resets before then.
+// A reset the last check was already past does not count: the provider may keep reporting it.
+function refreshWaitMs(providers, lastAttemptMs, intervalSeconds) {
+  var wait = Math.max(60, Number(intervalSeconds) || 900) * 1000
+  function note(reading) {
+    var rows = listOrEmpty(reading && reading.windows)
+    for (var i = 0; i < rows.length; i++) {
+      var after = Number(rows[i].resetsAt) * 1000 - Number(lastAttemptMs)
+      if (after > 0) wait = Math.min(wait, Math.max(REFRESH_FLOOR_MS, after + RESET_SETTLE_MS))
+    }
+  }
+  var list = listOrEmpty(providers)
+  for (var p = 0; p < list.length; p++) {
+    note(list[p])
+    var accounts = listOrEmpty(list[p] && list[p].accounts)
+    for (var a = 0; a < accounts.length; a++) note(accounts[a])
+  }
+  return wait
+}
+
+// How long a panel waits before its next check: the rest of `waitMs` (refreshWaitMs) since the last one started, never
+// more than all of it (a check time ahead of the clock, as before network time sets it at boot, is not waited out).
+function refreshDelayMs(nowMs, lastAttemptMs, waitMs) {
   var attempted = Number(lastAttemptMs)
-  return !isFinite(attempted) || attempted <= 0 ? 0 : Math.min(interval, Math.max(0, attempted + interval - Number(nowMs)))
+  return !isFinite(attempted) || attempted <= 0 ? 0 : Math.min(waitMs, Math.max(0, attempted + waitMs - Number(nowMs)))
+}
+
+// Whether a request omp just made ({provider, accountId}) came from an account the reading says is used up: the
+// account was reset since, so the reading is old.
+function requestContradictsReading(providers, event) {
+  var provider = event ? readingFor(providers, String(event.provider || "")) : null
+  if (!provider) return false
+  var accounts = listOrEmpty(provider.accounts)
+  if (accounts.length === 0) return accountUsedUp(provider) !== null
+  for (var i = 0; i < accounts.length; i++)
+    if (String(accounts[i].accountId || "") === String(event.accountId || "")) return accountUsedUp(accounts[i]) !== null
+  return false
 }
 
 // `idle`: a Claude Code status line reading whose last session is a while ago (scripts/usage-fetch.py fetch_claude).

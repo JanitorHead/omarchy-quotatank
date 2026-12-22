@@ -65,8 +65,8 @@ Item {
   readonly property string scriptPath: localPath(Qt.resolvedUrl("scripts/usage-fetch.py"))
   readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
   readonly property string refreshStatePath: stateHome + "/omarchy/quotatank/refresh.json"
-  readonly property double nextRefreshAt: lastAttemptAt > 0
-    ? lastAttemptAt + refreshIntervalSec * 1000 : 0
+  readonly property double refreshWaitMs: UsageLogic.refreshWaitMs(allProviders, lastAttemptAt, refreshIntervalSec)
+  readonly property double nextRefreshAt: lastAttemptAt > 0 ? lastAttemptAt + refreshWaitMs : 0
 
   signal refreshed()
 
@@ -94,7 +94,7 @@ Item {
   // restart(), not start(): a running timer would keep its old deadline, and the automatic check would come
   // too soon after a manual one.
   function scheduleRefresh() {
-    var delay = UsageLogic.refreshDelayMs(Date.now(), lastAttemptAt, refreshIntervalSec)
+    var delay = UsageLogic.refreshDelayMs(Date.now(), lastAttemptAt, refreshWaitMs)
     refreshTimer.interval = Math.max(1, delay)
     refreshTimer.restart()
   }
@@ -126,7 +126,7 @@ Item {
     // No refreshed(): threshold notices, account events and the trackers they compare with start from the first
     // live reading, as on a start without a saved one, never from a reading that may be hours old.
     scheduleRefresh()
-    if (UsageLogic.refreshDelayMs(Date.now(), lastAttemptAt, refreshIntervalSec) > 0 && hasUnreachable(payload))
+    if (UsageLogic.refreshDelayMs(Date.now(), lastAttemptAt, refreshWaitMs) > 0 && hasUnreachable(payload))
       networkRetry.start()
   }
 
@@ -136,6 +136,22 @@ Item {
       return
     }
     startFetch()
+  }
+
+  // Checks now unless the last check started under `ageMs` ago. Returns whether it does.
+  function refreshIfOlder(ageMs) {
+    if (!stateLoaded || loading || Math.abs(Date.now() - lastAttemptAt) < ageMs) return false
+    refresh()
+    return true
+  }
+
+  // Accounts read as used up that omp has since used, already checked for it: one early check each, so an account that
+  // keeps working while used up (paid extra usage) does not ask its provider over and over.
+  property var checkedUsedUp: ({})
+  function noteRequest(event) {
+    var key = String(event.provider || "") + "@" + String(event.accountId || "")
+    if (!UsageLogic.requestContradictsReading(allProviders, event)) delete checkedUsedUp[key]
+    else if (!checkedUsedUp[key] && refreshIfOlder(UsageLogic.REFRESH_FLOOR_MS)) checkedUsedUp[key] = true
   }
 
   function startFetch() {
@@ -188,6 +204,8 @@ Item {
           fetchError = ""
           var generated = new Date(String(parsed.generatedAt || "")).getTime()
           lastSuccessAt = isFinite(generated) ? generated : Date.now()
+          // This reading's resets decide the next check.
+          scheduleRefresh()
           // The first check of a session often runs before the network is up; try once more soon
           // instead of leaving the cards on a connection error until the next interval.
           if (!hasUnreachable(parsed)) networkRetry.stop()

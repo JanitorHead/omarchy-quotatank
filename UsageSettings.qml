@@ -55,13 +55,7 @@ Column {
   readonly property var enabledProviders: UsageLogic.listOrEmpty(value("enabledProviders", UsageLogic.DEFAULT_SETTINGS.enabledProviders))
   readonly property var barProviders: UsageLogic.listOrEmpty(value("barProviders", UsageLogic.DEFAULT_SETTINGS.barProviders))
   readonly property var dismissedProviders: UsageLogic.listOrEmpty(value("dismissedProviders", UsageLogic.DEFAULT_SETTINGS.dismissedProviders))
-  readonly property var moneyProviderNames: {
-    var names = []
-    for (var i = 0; i < UsageLogic.LOCAL_PROVIDERS.length; i++)
-      if (UsageLogic.LOCAL_PROVIDERS[i].money && monitored(UsageLogic.LOCAL_PROVIDERS[i].id)) names.push(UsageLogic.LOCAL_PROVIDERS[i].name)
-    return names
-  }
-  readonly property bool moneyMonitored: moneyProviderNames.length > 0
+  readonly property bool moneyMonitored: UsageLogic.LOCAL_PROVIDERS.some(function(provider) { return provider.money && monitored(provider.id) })
   readonly property var providerOptions: UsageLogic.orderProviders(UsageLogic.LOCAL_PROVIDERS, value("providerOrder", "[]"))
   readonly property var allProviderIds: UsageLogic.LOCAL_PROVIDER_IDS.slice()
   // Saving a key clears the backend's payload until the next refresh; placing providers from the last
@@ -1043,7 +1037,7 @@ Column {
       width: parent.width
       spacing: Style.spacing.md
 
-      Label { text: "Found on this computer"; font.bold: true }
+      Label { text: "Found, not monitored"; font.bold: true }
       Repeater {
         model: root.sections.found
         delegate: Row {
@@ -1240,12 +1234,13 @@ Column {
               topPadding: (providerHeader.band - nameLabel.implicitHeight) / 2
               spacing: Style.spacing.xxs
               Label { id: nameLabel; text: providerRow.name; font.bold: true }
-              // What the last refresh found: its plan, or what is missing and how to fix it.
+              // What the last refresh found: its plan, or what is missing and how to fix it. While a sign-in runs in
+              // the terminal, that takes the line.
               Hint {
                 objectName: "status-" + providerRow.providerId
                 visible: text !== ""
-                text: providerRow.status ? providerRow.status.text : ""
-                color: providerRow.status && providerRow.status.tone === "error" ? root.urgent : Qt.darker(root.foreground, 1.5)
+                text: rowSetup.pending ? root.pendingSetupText : providerRow.status ? providerRow.status.text : ""
+                color: !rowSetup.pending && providerRow.status && providerRow.status.tone === "error" ? root.urgent : Qt.darker(root.foreground, 1.5)
                 maximumLineCount: 2
                 elide: Text.ElideRight
               }
@@ -1255,7 +1250,6 @@ Column {
                 reading: providerRow.reading
                 needsReading: true
               }
-              Hint { visible: rowSetup.pending; text: root.pendingSetupText }
             }
             Toggle {
               id: monitorSwitch

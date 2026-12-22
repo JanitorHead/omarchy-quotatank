@@ -322,6 +322,18 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
     resetCreditsLater: 3 }, bothWeeks));
   assert.deepEqual(mixedKinds.map((k) => k.slice(0, 4)), [["Full reset", "", 1, 0], ["Fable only", "F", 0, 1], ["Reset", "", 0, 2]],
     "waiting resets a reading does not name come last");
+  // Two of a kind on one day are ×2, whatever their hour and the order of the names; another day is another row.
+  const noonIn = (days) => { const day = new Date(badgeNow * 1000); return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, 12).getTime() / 1000; };
+  const waiting = (...groups) => badgeAccount({ resetCreditsUsableNow: 0, resetCreditsLater: groups.length, resetCreditsAvailable: groups.length,
+    resetCreditsUsableExpiresAt: null, resetCreditsLaterGroups: groups.map(([clears, expiresAt]) => ({ count: 1, clears, expiresAt })) }, bothWeeks);
+  assert.deepEqual(kinds(waiting([["weekly", "Fable weekly"], noonIn(5) + 60], [["Fable weekly", "weekly"], noonIn(5)], [["weekly", "Fable weekly"], noonIn(9)]))
+    .map((k) => k.slice(0, 4)), [["Full reset", "", 0, 2], ["Full reset", "", 0, 1]]);
+  // A reset that expired since the reading is gone: no coin, no badge.
+  const expired = lasting(["weekly", "Fable weekly"], -60);
+  assert.deepEqual(kinds(expired), []);
+  assert.equal(context.accountResetBadge(expired, 25, badgeNow), null);
+  const ompCodex = { ...provider("codex", 55), origin: "omp", credits: { resetCreditsAvailable: 2, resetCreditsUsableNow: 0, resetCreditsLater: 2 } };
+  assert.equal(context.accountResetBadge(ompCodex, 25, badgeNow), null, "Codex resets that only wait show no badge, as Claude's");
   const lastDay = context.accountResetBadge(lasting(["weekly", "Fable weekly"], 86400), 25, badgeNow);
   assert.deepEqual([lastDay.full, lastDay.soon, lastDay.dim], [true, true, false], "the row's coin tells a full reset, and its last days are never dimmed");
   assert.deepEqual(kinds(codex), [["Reset", "", 2, 0, "", false]], "Codex does not say what a reset clears nor when it expires");
@@ -1280,7 +1292,7 @@ console.log("Provider setup: passed");
   assert.equal(live.cost.claude.toFixed(2), "0.42");
   assert.equal(JSON.stringify(live.tokens), '{"claude":1500,"codex":300}');
   assert.equal(live.cost.codex, undefined, "an unpriced request adds tokens, not cost");
-  assert.equal(live.requests + "|" + live.lastAt, "3|220", "requests already in the scan, off the chart or not from here are skipped");
+  assert.equal(live.requests, 3, "requests already in the scan, off the chart or not from here are skipped");
   const later = context.costLiveTotals(requestLog, 205, charted);
   assert.equal(later.requests + "|" + later.cost.claude.toFixed(2), "2|0.17",
     "a scan that started at 205 holds the request at 200, not the one at 210 that arrived while it ran");
@@ -1511,7 +1523,7 @@ console.log("Provider setup: passed");
   assert.equal(context.ompLocalCostState([], []), "Off");
   assert.equal(context.ompLocalCostState([], ["claude"]), "Not yet read");
   assert.equal(context.ompLocalCostState([{ id: "local-claude", status: "ok" }], ["claude"]), "None found");
-  assert.equal(context.ompLocalCostState([{ id: "local-omp", status: "ok" }], ["claude"]), "Included");
+  assert.equal(context.ompLocalCostState([{ id: "local-omp", status: "ok" }], ["claude"]), "On");
 
   const line = (value) => context.parseOmpLiveLine(JSON.stringify(value));
   const request = { schemaVersion: 1, type: "request", source: "local", provider: "claude", model: "claude-opus-5-5",
@@ -2423,11 +2435,23 @@ console.log("1.9 Leftover at the reset: passed");
   assert.equal(context.readingStale(now * 1000, now * 1000 - 1801000, 900, false, null), true, "older than two intervals");
   assert.equal(context.readingStale(now * 1000, now * 1000 - 1799000, 900, false, null), false);
   assert.equal(context.readingStale(now * 1000, 0, 900, false, null), false, "no reading yet is not stale");
-  assert.equal(context.refreshDelayMs(now * 1000, now * 1000 - 300000, 900), 600000,
+  // A reset before the interval ends brings the next check forward, a little past it and never under a minute.
+  const resetting = (seconds) => [{ id: "claude", status: "ok", windows: [], accounts: [{ accountId: "work", status: "ok",
+    windows: [{ label: "Weekly limit", used: 100, remaining: 0, resetsAt: now + seconds }] }] }];
+  assert.equal(context.refreshWaitMs([], now * 1000, 900), 900000, "without a reset, the interval");
+  assert.equal(context.refreshWaitMs(resetting(300), now * 1000, 900), 315000);
+  assert.equal(context.refreshWaitMs(resetting(5), now * 1000, 900), 60000, "never under a minute");
+  assert.equal(context.refreshWaitMs(resetting(-5), now * 1000, 900), 900000, "a reset already past at the last check does not loop");
+  assert.equal(context.refreshWaitMs(resetting(7200), now * 1000, 900), 900000);
+  assert.equal(context.requestContradictsReading(resetting(300), { provider: "claude", accountId: "work" }), true,
+    "a request from a used-up account means it was reset");
+  assert.equal(context.requestContradictsReading(resetting(300), { provider: "claude", accountId: "other" }), false);
+  assert.equal(context.requestContradictsReading(resetting(300), { provider: "codex", accountId: "work" }), false);
+  assert.equal(context.refreshDelayMs(now * 1000, now * 1000 - 300000, 900000), 600000,
     "a restarted panel waits for the remaining refresh interval");
-  assert.equal(context.refreshDelayMs(now * 1000, now * 1000 - 900000, 900), 0,
+  assert.equal(context.refreshDelayMs(now * 1000, now * 1000 - 900000, 900000), 0,
     "a due refresh runs immediately");
-  assert.equal(context.refreshDelayMs(now * 1000, now * 1000 + 6 * 3600000, 900), 900000,
+  assert.equal(context.refreshDelayMs(now * 1000, now * 1000 + 6 * 3600000, 900000), 900000,
     "a check time ahead of the clock waits one interval at most");
   const readAtIso = new Date((now - 120) * 1000).toISOString();
   const offsetClock = function (seconds) { return "T+" + (seconds - now) };

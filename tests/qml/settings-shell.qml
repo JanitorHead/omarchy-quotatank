@@ -236,7 +236,7 @@ ShellRoot {
       form.page = "costs"
       check(text("costLocalOmpState") === "Not yet read", "omp's local sessions wait for the first scan")
       form.costSources = [{ id: "local-claude", name: "Local Claude", status: "ok" }, { id: "local-omp", name: "Local Oh My Pi", status: "ok" }]
-      check(text("costLocalOmpState") === "Included", "omp's local sessions are counted with the providers above")
+      check(text("costLocalOmpState") === "On", "omp's local sessions are counted with the providers above")
       check(text("costSource-local-omp") === "omp sessions on this computer", "the last scan names omp's sources")
       formPhase = 3
     } else if (formPhase === 3) {

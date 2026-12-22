@@ -87,6 +87,24 @@ ShellRoot {
         next()
       } else if (root.phase === 3 && root.otherFetched && !root.other.loading && root.other.payload.testRequest) {
         check(root.otherFirst === "claude,codex", "a reading saved for other providers is not shown; they check at once: " + root.otherFirst)
+        // An account omp uses while it reads as used up was reset: one early check, not one per request.
+        var spent = { id: "claude", status: "ok", windows: [], accounts: [{ accountId: "work", status: "ok",
+          windows: [{ label: "Weekly limit", used: 100, remaining: 0, resetsAt: Date.now() / 1000 + 86400 }] }] }
+        var request = { provider: "claude", accountId: "work" }
+        root.other.payload = { schemaVersion: 1, generatedAt: "", providers: [spent] }
+        root.other.noteRequest(request)
+        check(!root.other.loading, "a check under a minute old is not repeated")
+        root.other.lastAttemptAt = Date.now() - 120000
+        root.other.noteRequest({ provider: "claude", accountId: "other" })
+        check(!root.other.loading, "another account's request says nothing about it")
+        root.other.noteRequest(request)
+        check(root.other.loading, "a request from a used-up account reads the limits again")
+        root.other.loading = false
+        root.other.launchPending = false
+        root.other.lastAttemptAt = Date.now() - 120000
+        root.other.noteRequest(request)
+        check(!root.other.loading, "and only once while it keeps reading as used up")
+        check(!root.other.refreshIfOlder(300000), "opening the panel on a recent reading does not check")
         console.log("Restart QML contract: passed")
         Qt.quit()
       }

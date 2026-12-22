@@ -439,11 +439,16 @@ Ui.Panel {
     viewMode = "settings"
   }
 
+  // The large answer over an account's limits (LimitsHero): used up, a low balance, the first limit to run out, the
+  // balance, the tightest limit, or that nothing runs out. "Lasts" and "On track" are only said of a limit whose pace
+  // is known; one without a pace (just reset, no recent data, no reset time) shows how much of it is used.
   function headlineFor(reading) {
     var empty = { figure: "", caption: "", urgent: false, money: false }
-    function limitPhrase(row) {
-      var label = String(row.label || "limit")
-      return /^[A-Z][a-z]/.test(label) && !/ weekly$/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label
+    // "weekly limit" and "the weekly limit"; a model's own limit keeps its name ("Fable weekly", "Pro · Daily limit").
+    function limitPhrase(row, article) {
+      var label = String(row.label || "Limit")
+      if (!/^\S+ limit$/i.test(label)) return label
+      return (article ? "the " : "") + label.charAt(0).toLowerCase() + label.slice(1)
     }
     var provider = reading
     if (UsageLogic.subscriptionEnded(provider)) return { figure: "Subscription ended", caption: "", urgent: true, money: false }
@@ -451,19 +456,22 @@ Ui.Panel {
     var rows = UsageLogic.listOrEmpty(provider.windows)
     var soonest = null
     var reached = null
-    var tight = null
-    var projected = 0
+    var passed = null
+    var tightest = null
+    var measured = 0
+    var lasting = 0
     for (var i = 0; i < rows.length; i++) {
+      var left = rows[i].remaining === null || rows[i].remaining === undefined ? NaN : Number(rows[i].remaining)
+      if (!isFinite(left)) continue
       // A reset that passed since the reading: what the limit holds now is not known until the next one.
-      if (Number(rows[i].resetsAt) > 0 && Number(rows[i].resetsAt) <= nowMs / 1000) continue
-      var level = windowSeverity(rows[i])
-      if ((level === "warning" || level === "critical") && (!tight || Number(rows[i].remaining) < Number(tight.remaining))) tight = rows[i]
+      if (Number(rows[i].resetsAt) > 0 && Number(rows[i].resetsAt) <= nowMs / 1000) { if (!passed) passed = rows[i]; continue }
+      if (left <= 0) { if (!reached) reached = rows[i]; continue }
+      measured++
       var pace = UsageLogic.paceForWindow(rows[i], nowMs / 1000)
-      if (!pace) continue
-      if (pace.exhausted) { if (!reached) reached = rows[i]; continue }
-      if (!UsageLogic.paceShowsMark(pace) || pace.state !== "projecting") continue
-      projected++
-      if (pace.runsOut && (!soonest || pace.etaSeconds < soonest.eta)) soonest = { row: rows[i], eta: pace.etaSeconds }
+      var lasts = left >= 100 || (!!pace && !pace.runsOut && (pace.state === "projecting" || pace.state === "idle"))
+      if (lasts) lasting++
+      if (!tightest || left < tightest.left) tightest = { row: rows[i], left: left, lasts: lasts }
+      if (pace && pace.runsOut && (!soonest || pace.etaSeconds < soonest.eta)) soonest = { row: rows[i], eta: pace.etaSeconds }
     }
     if (reached) {
       var back = durationUntil(reached.resetsAt)
@@ -477,7 +485,8 @@ Ui.Panel {
       var runway = UsageLogic.moneyRunway(money, spend.weekly, nowMs / 1000)
       var moneyLevel = moneySeverityOf(provider)
       moneyLow = moneyLevel === "warning" || moneyLevel === "critical"
-      var view = UsageLogic.moneyView(provider, quotaModeFor(provider.id))
+      // A low balance is what is left, as its alert is.
+      var view = UsageLogic.moneyView(provider, moneyLow ? "Remaining" : quotaModeFor(provider.id))
       moneyLine = { figure: view.text, urgent: moneyLow, money: true,
         caption: (view.unit === "used" ? "used of " + UsageLogic.formatMoney(view.total, view.currency) : "left")
           + (runway ? " · lasts " + runway : "") }
@@ -487,17 +496,20 @@ Ui.Panel {
       // A projection from a short recent burst can sit far ahead of actual use; only alarm when the
       // limit is already at a threshold or would run out within a day.
       var pressing = soonest.eta <= 86400 || windowSeverity(soonest.row) === "warning" || windowSeverity(soonest.row) === "critical"
-      return { figure: UsageLogic.formatDuration(soonest.eta), caption: "until " + (/ weekly$/.test(String(soonest.row.label)) ? "" : "the ")
-        + limitPhrase(soonest.row) + " runs out" + (pressing ? "" : " at this rate"), urgent: pressing, money: false }
+      return { figure: UsageLogic.formatDuration(soonest.eta), caption: "until " + limitPhrase(soonest.row, true)
+        + " runs out" + (pressing ? "" : " at this rate"), urgent: pressing, money: false }
     }
     if (moneyLine !== null) return moneyLine
-    if (tight && projected > 0) {
+    // Keeps its line while the next reading is on its way.
+    if (!tightest) return passed ? { figure: "Reset", caption: limitPhrase(passed) + " · waiting for the next reading", urgent: false, money: false } : empty
+    var level = windowSeverity(tightest.row)
+    var tight = level === "warning" || level === "critical"
+    if (tight || lasting === 0) {
       var mode = quotaModeFor(provider.id)
-      return { figure: UsageLogic.formatPercent(UsageLogic.sideOfUsed(100 - Number(tight.remaining), mode)) + "% " + (mode === "Remaining" ? "left" : "used"),
-        caption: "of " + (/ weekly$/.test(String(tight.label)) ? "" : "the ") + limitPhrase(tight) + " · lasts until it resets", urgent: true, money: false }
+      return { figure: UsageLogic.formatPercent(UsageLogic.sideOfUsed(100 - tightest.left, mode)) + "% " + (mode === "Remaining" ? "left" : "used"),
+        caption: "of " + limitPhrase(tightest.row, true) + (tightest.lasts ? " · lasts until it resets" : ""), urgent: tight, money: false }
     }
-    if (projected > 0) return { figure: "On track", caption: projected === rows.length ? "every limit lasts until it resets" : "no limit is set to run out", urgent: false, money: false }
-    return empty
+    return { figure: "On track", caption: lasting === measured ? "every limit lasts until it resets" : "no limit is set to run out", urgent: false, money: false }
   }
 
   // Name of the limit a chip line shows: the provider's own label, else the chosen window.
@@ -797,6 +809,11 @@ Ui.Panel {
     return parts.join(" · ")
   }
 
+  // What the selected account's row says under its name, which its detail then leaves out.
+  readonly property string selectedRowKind: !selectedAccount || !provider ? "" : UsageLogic.accountStatusLine(selectedAccount,
+    !!providerState && providerState.spending[selectedAccountIndex] === true, nowSeconds,
+    accountEvents.eventLog[provider.id + "@" + selectedAccount.accountId] || null).kind
+
   function subscriptionEndsText(account) {
     var day = account && !UsageLogic.subscriptionEnded(account) ? UsageLogic.subscriptionEndLabel(account.subscription, nowSeconds) : ""
     return day !== "" ? "ends " + day : ""
@@ -938,6 +955,7 @@ Ui.Panel {
   }
   onOpenedChanged: if (opened) {
     nowMs = Date.now()
+    backend.refreshIfOlder(UsageLogic.REFRESH_OPEN_MS)
     // Until setup is done or skipped, opening the panel goes back to it, at the step it was left on.
     beginSetupIfWanted()
     latchDefaultAccount()
@@ -1112,7 +1130,9 @@ Ui.Panel {
     target: root.ompActivity
     ignoreUnknownSignals: true
     function onRequest(event) {
-      if (event) root.barLivePing(String(event.provider || ""), String(event.accountId || ""))
+      if (!event) return
+      root.barLivePing(String(event.provider || ""), String(event.accountId || ""))
+      backend.noteRequest(event)
     }
   }
 
@@ -2057,16 +2077,15 @@ Ui.Panel {
                     if (!account) return ""
                     var parts = []
                     var plan = account.plan || account.planType ? UsageLogic.accountPlanLabel(account) : ""
-                    if (plan !== "" && plan !== detailName.text) parts.push(plan)
+                    if (plan !== "" && plan !== detailName.text && root.selectedRowKind !== "plan") parts.push(plan)
                     var kind = UsageLogic.accountSourceKind(account)
                     if (kind === "omp") parts.push("from omp")
                     else if (kind === "computer") parts.push("on " + String(account.computer.name || ""))
                     else if (kind === "proxy") parts.push("through " + String(account.proxy.name || "CLIProxyAPI"))
                     else if (account.standIn && account.standIn.name)
                       parts.push((UsageLogic.readingProxy(account) ? "read through " : "read on ") + String(account.standIn.name))
-                    // A near end is on the account's row already.
                     var ends = root.subscriptionEndsText(account)
-                    if (ends !== "" && UsageLogic.accountStatusLine(account, false, root.nowSeconds, null).kind !== "ends") parts.push(ends)
+                    if (ends !== "" && root.selectedRowKind !== "ends") parts.push(ends)
                     return parts.length > 0 ? " · " + parts.join(" · ") : ""
                   }
                   color: root.dim
