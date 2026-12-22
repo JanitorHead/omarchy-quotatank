@@ -2639,7 +2639,9 @@ function validDestination(text) {
 }
 
 // The `sources` setting as a list of checked entries, each a fresh object; entries that do not fit their kind
-// are left out, so a hand-edited setting can never hand a backend something it would refuse.
+// are left out, so a hand-edited setting can never hand a backend something it would refuse. A computer's `omp`
+// says whether omp is read there; an entry saved before 3.5 does not say, and follows `ompLocal`, which then
+// covered every computer.
 function parseSources(settings) {
   var raw = settings && typeof settings === "object" ? settings.sources : undefined
   var rows = []
@@ -2662,6 +2664,7 @@ function parseSources(settings) {
       entry[fields[f]] = value.trim()
     }
     if (!fits || (row.kind === "computer" && !validDestination(entry.host))) continue
+    if (row.kind === "computer") entry.omp = typeof row.omp === "boolean" ? row.omp : ompSettings(settings).local
     seen[id] = true
     result.push(entry)
   }
@@ -2870,13 +2873,12 @@ function setupActionFor(entry, reading, payload, computer) {
   return setupOn(action, computer, computer ? computerState(payload, computer.id) : null, entry ? entry.id : "")
 }
 
-// The other computers whose omp requests are followed live: switched on, with omp found set up there at
-// the last refresh (`computers` is the usage payload's). Nothing with omp turned off.
+// The other computers whose omp requests are followed live: switched on, omp included, with omp found set up
+// there at the last refresh (`computers` is the usage payload's).
 function ompLiveComputers(settings, computers) {
-  if (!ompSettings(settings).local) return []
   var list = listOrEmpty(computers)
   return sourcesOf(settings, "computer").filter(function(entry) {
-    if (!entry.on) return false
+    if (!entry.on || !entry.omp) return false
     for (var i = 0; i < list.length; i++)
       if (list[i] && list[i].id === entry.id) return !!list[i].omp && list[i].omp.local === "ok"
     return false
@@ -2955,16 +2957,27 @@ var OMP_LINE_LIMIT = 65536          // characters in one live line
 // server it is, before they send anything).
 var SECRET_HTTP_PROBLEM = "Use HTTPS, or plain HTTP only to this computer or over Tailscale (a 100.x.y.z address or the computer's Tailscale name)."
 
-// The omp settings with their defaults. `local` reads omp on this computer unless turned off.
+// The omp settings with their defaults. `local` reads omp on this computer unless turned off; each other
+// computer has its own switch (`omp` in its `sources` entry).
 function ompSettings(settings) {
   var source = settings && typeof settings === "object" ? settings : {}
   return { local: source.ompLocal !== false }
 }
 
-// usage-fetch.py flags: omp on this computer (the backend reports when omp is missing). The caller leaves
-// them out for a proxy source.
+// The changes that switch omp on this computer alone: the computers' own choices are written down with it, so an
+// entry that never said keeps what it had.
+function ompLocalChanges(settings, on) {
+  return { ompLocal: on, sources: JSON.stringify(parseSources(settings)) }
+}
+
+// usage-fetch.py flags: omp on this computer (the backend reports when omp is missing) and on each other computer
+// that is read with it.
 function ompUsageArguments(settings) {
-  return ompSettings(settings).local ? ["--omp", "local"] : []
+  var result = ompSettings(settings).local ? ["--omp", "local"] : []
+  sourcesOf(settings, "computer").forEach(function(entry) {
+    if (entry.on && entry.omp) result.push("--computer-omp", entry.id)
+  })
+  return result
 }
 
 // Whether omp is on this computer, from the usage backend's `omp` status: true, false, or null while
@@ -3036,43 +3049,27 @@ function secretServerUrlProblem(text, invalid) {
   return ompTailscaleHost(address.host) ? "" : SECRET_HTTP_PROBLEM
 }
 
-function ompShortVersion(version) {
-  var match = /([0-9]+)\.([0-9]+)/.exec(String(version || ""))
-  return match ? match[1] + "." + match[2] : ""
-}
-
 // "1 account", "18,811 requests".
 function ompCount(count, one, many) {
   var value = Math.max(0, Math.round(Number(count) || 0))
   return costCount(value) + " " + (value === 1 ? one : many)
 }
 
-function ompLine(tone, text) {
-  return { tone: tone, text: text }
-}
-
-// Settings → Providers → omp: what the last refresh found on this computer, as { text, tone } with
-// tone "ok", "off", "error" or "pending"; text "" while there is nothing to say.
-function ompLocalStatus(status, localOn, loading) {
+// The Read omp switch of one computer in Settings → Sources, from what its last read said of omp: { shown, note,
+// problem }. Shown only where omp is installed (or its switch is off and nothing says it is gone). `note` sits beside
+// the switch, `problem` in the alert colour; both "" when there is nothing to add.
+function ompSwitch(status, on) {
   var found = ompFound(status)
-  if (!localOn)
-    return ompLine("off", found === true ? "omp found · its accounts are not read" : "Reading omp's accounts is off")
-  if (!status || typeof status !== "object" || status.local === undefined || status.local === "off")
-    return ompLine("pending", loading ? "Looking for omp on this computer…" : "")
-  if (status.local === "missing") return ompLine("off", "omp not found on this computer")
-  if (status.local === "unused") return ompLine("off", "omp is installed but not signed in to anything yet")
-  var version = ompShortVersion(status.version)
-  var name = "omp " + (version !== "" ? version + " " : "") + "found"
-  if (status.local === "error") return ompLine("error", name + " · its accounts could not be read")
-  var count = typeof status.localAccounts === "number" ? status.localAccounts
-    : (typeof status.accounts === "number" ? status.accounts : null)
-  if (count === null) return ompLine("ok", name)
-  return ompLine("ok", name + " · " + (count === 0 ? "no accounts signed in" : ompCount(count, "account", "accounts")))
-}
-
-// omp's status message from the last refresh, for the line under omp's switch.
-function ompLocalMessage(status) {
-  return String(status && status.message || "")
+  var result = { shown: found === true || (!on && found === null), note: "", problem: "" }
+  if (!on || found !== true) return result
+  if (status.local === "unused") result.note = "not signed in to anything"
+  else if (status.local === "error") result.problem = String(status.message || "Its accounts could not be read.")
+  else if (status.local === "ok" && typeof status.localAccounts === "number") {
+    var signedOut = Number(status.signedOut) || 0
+    result.note = status.localAccounts === 0 ? "not signed in to anything"
+      : ompCount(status.localAccounts, "account", "accounts") + (signedOut > 0 ? " · " + signedOut + " signed out" : "")
+  }
+  return result
 }
 
 // omp's row in Settings → Costs, beside providers that have a switch: `On` like them, or what the last scan could

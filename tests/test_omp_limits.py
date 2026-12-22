@@ -297,7 +297,7 @@ class ReportMappingTests(unittest.TestCase):
     def test_disabled_sign_ins_are_expired_accounts_without_omps_cause(self):
         provider_id, entry = self.account("anthropic", "old@example.com")
         self.assertEqual((provider_id, entry["status"], entry["errorKind"], entry["message"]),
-                         ("claude", "error", "expired", "omp can't renew this sign-in. Sign in again in omp."))
+                         ("claude", "error", "expired", "Signed out of omp on this computer. Sign in again there."))
         self.assertEqual((entry["origin"], entry["windows"]), ("omp", []))
         self.assertNotIn("synthetic-refresh-detail", json.dumps(self.accounts))
         # The disabled sign-in of an account omp still reports is not listed a second time.
@@ -617,7 +617,7 @@ class LocalOmpTests(OmpTestCase):
         (self.bin / "omp").unlink()
         payload = self.run_main("--providers", "claude", "--omp", "local")
         self.assertEqual(payload["omp"], {"local": "missing", "message": "omp was not found on this computer.",
-                                          "accounts": 0, "localAccounts": 0, "installed": False})
+                                          "accounts": 0, "localAccounts": 0, "signedOut": 0, "installed": False})
         self.assertNotIn("accounts", payload["providers"][0])
         self.assertNotIn("origins", payload["providers"][0])
         self.assertFalse(self.log.exists())
@@ -625,12 +625,12 @@ class LocalOmpTests(OmpTestCase):
     def test_without_omp_flags_omp_is_off_and_never_run(self):
         payload = self.run_main("--providers", "claude")
         self.assertEqual(payload["omp"], {"local": "off", "message": "", "accounts": 0, "localAccounts": 0,
-                                          "installed": True})
+                                          "signedOut": 0, "installed": True})
         self.assertFalse(self.log.exists())
 
     def test_omp_is_never_run_before_it_has_set_itself_up(self):
         unused = {"local": "unused", "message": "omp is installed but not set up on this computer.",
-                  "accounts": 0, "localAccounts": 0, "installed": True}
+                  "accounts": 0, "localAccounts": 0, "signedOut": 0, "installed": True}
         self.agent_db.unlink()
         payload = self.run_main("--providers", "claude", "--omp", "local")
         self.assertEqual(payload["omp"], unused)

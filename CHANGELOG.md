@@ -4,6 +4,17 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- **omp has a switch on each computer.** **Settings → Sources** shows **Read omp** under this computer and under every other one that has it, with how many accounts it has there and how many are signed out. Turn it off where you don't use omp and the rest stays as it was. It replaces the one switch for all of them under Providers; if you had that one off, omp stays off everywhere.
+- **A lost omp sign-in says where.** `Signed out of omp on devbox. Sign in again there.`
+
+### Fixed
+
+- An account that omp is signed out of on one computer no longer carries a notice while another computer reads it.
+
 ## 3.4.0
 
 A new look: one answer first, banked resets as coins, fewer boxes, each fact once, and shorter text everywhere.

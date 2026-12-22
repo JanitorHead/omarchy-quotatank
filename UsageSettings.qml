@@ -100,12 +100,10 @@ Column {
   readonly property int rowMs: reducedMotion ? 0 : (motion ? motion.row : 260)
   readonly property int staggerMs: reducedMotion ? 0 : 60
 
-  // ---- omp (Oh My Pi) on this computer: its accounts.
+  // ---- omp (Oh My Pi): each computer has its own switch under Sources.
   readonly property var omp: UsageLogic.ompSettings(settings)
   readonly property var ompStatus: lastPayload && lastPayload.omp && typeof lastPayload.omp === "object" ? lastPayload.omp : null
-  // true, false, or null while no refresh has said.
-  readonly property var ompFound: UsageLogic.ompFound(ompStatus)
-  readonly property var ompLocalLine: UsageLogic.ompLocalStatus(ompStatus, omp.local, usageLoading)
+  readonly property var ompHere: UsageLogic.ompSwitch(ompStatus, omp.local)
 
   // Changes are batched per control: { key: value }. The host persists them and reports back
   // through finishSave(), which also commits or discards a staged secret.
@@ -417,13 +415,14 @@ Column {
     if (computerProbe.active || !UsageLogic.validDestination(host)) return
     computerTesting = host
     computerTested = ""
+    var added = computerEntries.filter(function(entry) { return entry.host === host })[0]
     computerProbe.start(["python3", computerCheckPath, "--test", host, "--providers", enabledProviders.join(","),
-      "--omp", omp.local ? "local" : "off"])
+      "--omp", !added || added.omp ? "local" : "off"])
   }
 
   function addComputer(host) {
     if (computerHostProblem(host) !== "" || host === "") return
-    setSource({ id: UsageLogic.newSourceId("computer", sourceEntries), kind: "computer", on: true, host: host })
+    setSource({ id: UsageLogic.newSourceId("computer", sourceEntries), kind: "computer", on: true, host: host, omp: true })
     newComputerHost = ""
   }
 
@@ -631,13 +630,19 @@ Column {
 
     Column {
       objectName: "sourceThisComputer"
-      visible: root.ompLocalLine.text !== ""
+      visible: root.ompHere.shown
       width: parent.width
-      spacing: Style.spacing.xxs
+      spacing: Style.spacing.sm
       Label { text: "This computer"; font.bold: true }
-      StatusLine { objectName: "sourceThisComputerOmp"; line: root.ompLocalLine }
+      OmpSwitch {
+        objectName: "ompLocal"
+        reading: root.ompHere
+        checked: root.omp.local
+        where: "this computer"
+        onToggled: root.setMany(UsageLogic.ompLocalChanges(root.settings, !checked))
+      }
     }
-    Ui.PanelSeparator { visible: root.ompLocalLine.text !== ""; width: parent.width; foreground: root.foreground }
+    Ui.PanelSeparator { visible: root.ompHere.shown; width: parent.width; foreground: root.foreground }
 
     SettingsSection {
       id: computersSection
@@ -663,12 +668,21 @@ Column {
           SwitchRow {
             objectName: "computerOn-" + computerRow.index
             label: computerRow.modelData.host
+            heading: true
             checked: computerRow.modelData.on
             onToggled: root.updateSource(computerRow.modelData, "on", !computerRow.modelData.on)
           }
           StatusLine {
             objectName: "computerStatus-" + computerRow.index
             line: UsageLogic.computerLine(computerRow.modelData, computerRow.answer, root.clockText)
+          }
+          OmpSwitch {
+            objectName: "computerOmp-" + computerRow.index
+            visible: computerRow.modelData.on && reading.shown
+            reading: UsageLogic.ompSwitch(computerRow.answer ? computerRow.answer.omp : null, computerRow.modelData.omp)
+            checked: computerRow.modelData.omp
+            where: computerRow.modelData.host
+            onToggled: root.updateSource(computerRow.modelData, "omp", !computerRow.modelData.omp)
           }
           CommandBlock {
             objectName: "computerFix-" + computerRow.index
@@ -1557,31 +1571,6 @@ Column {
       Hint {
         visible: root.moreSignIns.length + root.moreKeys.length === 0
         text: "No provider matches “" + root.providerFilter.trim() + "”."
-      }
-    }
-
-    // omp (Oh My Pi) signs in to accounts of its own. Read here, they join the providers above, so it comes
-    // after them. Without omp on this computer there is nothing to choose.
-    Ui.PanelSeparator { visible: ompSource.visible; width: parent.width; foreground: root.foreground }
-    Column {
-      id: ompSource
-      objectName: "ompSource"
-      visible: !(root.ompFound === false && root.omp.local)
-      width: parent.width
-      spacing: Style.spacing.xxs
-
-      SwitchRow {
-        objectName: "ompLocal"
-        label: "Read omp's accounts"
-        checked: root.omp.local
-        onToggled: root.set("ompLocal", !checked)
-      }
-      StatusLine { objectName: "ompStatus"; line: root.ompLocalLine }
-      Hint {
-        objectName: "ompLocalHint"
-        visible: text !== ""
-        text: root.ompLocalLine.tone === "error" ? UsageLogic.ompLocalMessage(root.ompStatus) : ""
-        color: root.urgent
       }
     }
   }
@@ -2676,15 +2665,59 @@ Column {
   component SwitchRow: Row {
     id: switchRow
     property string label: ""
+    // Names what the rows under it belong to.
+    property bool heading: false
     property alias checked: switchControl.checked
     signal toggled()
     width: parent ? parent.width : 0
-    Label { width: parent.width - switchControl.width; text: switchRow.label; anchors.verticalCenter: parent.verticalCenter }
+    Label {
+      width: parent.width - switchControl.width
+      text: switchRow.label
+      font.bold: switchRow.heading
+      anchors.verticalCenter: parent.verticalCenter
+    }
     Toggle {
       id: switchControl
       objectName: switchRow.objectName + "Switch"
       Accessible.name: switchRow.label
       onToggled: switchRow.toggled()
+    }
+  }
+
+  // Whether omp's accounts on one computer are read, with what omp has there beside the name.
+  component OmpSwitch: Column {
+    id: ompSwitch
+    property var reading: ({ shown: false, note: "", problem: "" })
+    property string where: ""
+    property alias checked: ompToggle.checked
+    signal toggled()
+    width: parent ? parent.width : 0
+    spacing: Style.spacing.xxs
+    Row {
+      width: parent.width
+      spacing: Style.spacing.md
+      Label { id: ompName; width: implicitWidth; text: "Read omp"; anchors.verticalCenter: parent.verticalCenter }
+      Hint {
+        objectName: ompSwitch.objectName + "Note"
+        width: parent.width - ompName.width - ompToggle.width - parent.spacing * 2
+        anchors.baseline: ompName.baseline
+        text: ompSwitch.reading.note
+        wrapMode: Text.NoWrap
+        elide: Text.ElideRight
+      }
+      Toggle {
+        id: ompToggle
+        objectName: ompSwitch.objectName + "Switch"
+        Accessible.name: "Read omp on " + ompSwitch.where
+        Accessible.description: ompSwitch.reading.note
+        onToggled: ompSwitch.toggled()
+      }
+    }
+    Hint {
+      objectName: ompSwitch.objectName + "Problem"
+      visible: text !== ""
+      text: ompSwitch.reading.problem
+      color: root.urgent
     }
   }
 
@@ -3492,11 +3525,8 @@ Column {
       return found > 0 ? found + " found" : "Nothing set up yet"
     var list = names.length <= 3 ? names.join(", ") : names.slice(0, 2).join(", ") + " +" + (names.length - 2)
     var customized = customizedCount()
-    // omp counts once it adds accounts read here.
-    var ompAdds = ompStatus && ompStatus.local === "ok"
     return list + (percentageDisplay ? " · " + shown + " in menu bar" : "")
       + (customized > 0 ? " · " + customized + " customized" : "") + (found > 0 ? " · " + found + " found" : "")
-      + (ompAdds ? " · omp" : "")
   }
 
   // ---- per-provider overrides: Show limits as, Limit shown, Second limit below

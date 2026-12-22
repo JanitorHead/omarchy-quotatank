@@ -344,9 +344,12 @@ class UsageComputerTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def payload(self, mine: dict[str, dict], answers: dict[str, object], ids=("claude", "codex"), proxy=None) -> dict:
+    def payload(self, mine: dict[str, dict], answers: dict[str, object], ids=("claude", "codex"), proxy=None, **options) -> dict:
+        self.read_with_omp = {}
+
         def run_reader(host, script, args, timeout, **_options):
             self.assertEqual((script, args[0]), ("usage-fetch.py", "--reader"))
+            self.read_with_omp[host] = args[args.index("--omp") + 1]
             result = answers[host]
             if isinstance(result, Exception):
                 raise result
@@ -370,7 +373,14 @@ class UsageComputerTests(unittest.TestCase):
                 mock.patch.object(usage, "collect_cliproxy", collect_cliproxy):
             return usage.build_payload(list(ids), 5, self.state,
                                        computers=[(self.IDS[host], host) for host in answers],
-                                       proxies=[("p-00000001", "http://127.0.0.1:8317", None)] if proxy is not None else [])
+                                       proxies=[("p-00000001", "http://127.0.0.1:8317", None)] if proxy is not None else [],
+                                       **options)
+
+    def signed_out_of_omp(self, email: str):
+        """omp on this computer, signed out of one Claude account."""
+        document = {"reports": [], "disabledCredentials": [{"provider": "anthropic", "email": email}]}
+        return mock.patch.multiple(usage, omp_executable=lambda: "omp", omp_set_up=lambda: True,
+                                   omp_version=lambda *_: "", read_omp_local=lambda *_: ("ok", "", document))
 
     def proxied(self, *accounts: dict) -> list[dict]:
         """A proxy's result for Claude with these accounts, the way collect_cliproxy lists them."""
@@ -437,6 +447,25 @@ class UsageComputerTests(unittest.TestCase):
         self.assertEqual(claude["standIn"], {"id": "c-00000001", "name": "devbox",
                                              "accountId": "c-00000001/" + usage.PRIMARY_ACCOUNT_ID})
         self.assertEqual(claude["notice"], "Claude did not answer.")
+
+    def test_omp_signed_out_here_is_no_notice_while_another_computer_reads_the_account(self):
+        with self.signed_out_of_omp("me@example.com"):
+            payload = self.payload({}, {"devbox": answer(reading("claude", "me@example.com", 42))}, ids=("claude",), omp_local=True)
+        claude = payload["providers"][0]
+        self.assertEqual((claude["status"], claude["standIn"]["name"], claude["notice"]), ("ok", "devbox", ""))
+        self.assertEqual((payload["omp"]["localAccounts"], payload["omp"]["signedOut"]), (1, 1), "Settings still counts it")
+
+    def test_a_lost_omp_sign_in_names_its_computer(self):
+        with self.signed_out_of_omp("me@example.com"):
+            here = self.payload({}, {}, ids=("claude",), omp_local=True)
+        self.assertEqual(here["providers"][0]["message"], "Signed out of omp on this computer. Sign in again there.")
+        there = self.payload({}, {"devbox": answer(here["providers"][0])}, ids=("claude",))
+        self.assertEqual(there["providers"][0]["message"], "Signed out of omp on devbox. Sign in again there.")
+
+    def test_omp_is_read_only_on_the_computers_that_name_it(self):
+        answers = {"devbox": answer(), "buildbox": answer()}
+        self.payload({}, answers, omp_local=True, omp_computers=frozenset({self.IDS["buildbox"]}))
+        self.assertEqual(self.read_with_omp, {"devbox": "off", "buildbox": "local"})
 
     def test_a_stand_in_brings_the_other_readings_subscription_and_drops_this_ones(self):
         failed = reading("claude", "me@example.com", status="error", errorKind="network", message="Claude did not answer.")

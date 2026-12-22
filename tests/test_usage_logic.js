@@ -1425,7 +1425,21 @@ console.log("Provider setup: passed");
   const ompThere = context.setupActionFor(context.localProvider("codex"), { id: "codex", status: "error", errorKind: "no_credentials" }, payload, devbox);
   assert.equal(ompThere.command, "ssh -t devbox 'omp login'", "omp on the main computer signs in for the providers it reads");
   assert.deepEqual(plain(context.ompLiveComputers(withComputers(), payload.computers).map((entry) => entry.id)), ["c-00000001"]);
+  // Each computer has its own omp switch; an entry from before 3.5 has none and follows ompLocal.
   assert.equal(context.ompLiveComputers(withComputers({ ompLocal: false }), payload.computers).length, 0);
+  const ownSwitch = (omp, extra) => ({ sources: JSON.stringify([{ ...devbox, omp }, buildbox]), ...extra });
+  assert.equal(context.ompLiveComputers(ownSwitch(true, { ompLocal: false }), payload.computers).length, 1, "omp off here, on there");
+  assert.equal(context.ompLiveComputers(ownSwitch(false), payload.computers).length, 0, "omp on here, off there");
+  assert.deepEqual(Array.from(context.ompUsageArguments(withComputers())), ["--omp", "local", "--computer-omp", "c-00000001"]);
+  assert.deepEqual(Array.from(context.ompUsageArguments(ownSwitch(true, { ompLocal: false }))), ["--computer-omp", "c-00000001"]);
+  assert.deepEqual(Array.from(context.ompUsageArguments(ownSwitch(false))), ["--omp", "local"]);
+  assert.deepEqual(Array.from(context.computerArguments(ownSwitch(false))), ["--computer", "c-00000001=devbox"], "the computer itself is still read");
+  const offHere = context.ompLocalChanges(withComputers(), false);
+  assert.equal(offHere.ompLocal, false);
+  assert.deepEqual(Array.from(context.ompUsageArguments(offHere)), ["--computer-omp", "c-00000001"],
+    "switching omp off here leaves the other computers as they were");
+  const stillOff = context.ompLocalChanges(withComputers({ ompLocal: false }), true);
+  assert.deepEqual(Array.from(context.ompUsageArguments(stillOff)), ["--omp", "local"], "and switching it on here does not turn them on");
   assert.equal(context.computersSummary(withComputers(), payload), "devbox · devbox not answering");
   assert.equal(context.computersSummary({}, null), "None");
 
@@ -1503,22 +1517,19 @@ console.log("Provider setup: passed");
     "http://127.0.0.1:8317/a/../b", "ftp://127.0.0.1", "http://127.0.0.1:99999", "127.0.0.1:8317"])
     assert.equal(secret(bad), "invalid", bad + " is not a server URL");
 
-  const localStatus = (status, localOn = true, loading = false) => plain(context.ompLocalStatus(status, localOn, loading));
-  assert.deepEqual(localStatus({ local: "ok", version: "omp/18.10.3", localAccounts: 3, accounts: 4 }),
-    { tone: "ok", text: "omp 18.10 found · 3 accounts" }, "the status names the version and this computer's accounts");
-  assert.deepEqual(localStatus({ local: "ok", accounts: 1 }), { tone: "ok", text: "omp found · 1 account" });
-  assert.deepEqual(localStatus({ local: "ok", localAccounts: 0 }), { tone: "ok", text: "omp found · no accounts signed in" });
-  assert.deepEqual(localStatus({ local: "missing" }), { tone: "off", text: "omp not found on this computer" });
-  assert.deepEqual(localStatus({ local: "unused", installed: true, message: "omp is installed but not set up on this computer." }),
-    { tone: "off", text: "omp is installed but not signed in to anything yet" }, "omp without its own state is not read");
-  assert.deepEqual(localStatus({ local: "unused", installed: true }, false), { tone: "off", text: "omp found · its accounts are not read" });
-  assert.deepEqual(localStatus({ local: "error", message: "omp usage did not finish in time." }),
-    { tone: "error", text: "omp found · its accounts could not be read" });
-  assert.deepEqual(localStatus(null, true, true), { tone: "pending", text: "Looking for omp on this computer…" });
-  assert.deepEqual(localStatus(null), { tone: "pending", text: "" }, "nothing to say before a refresh");
-  assert.deepEqual(localStatus({ local: "off", installed: true }, false), { tone: "off", text: "omp found · its accounts are not read" });
-  assert.deepEqual(localStatus({ local: "off" }, false), { tone: "off", text: "Reading omp's accounts is off" });
-  assert.equal(context.ompLocalMessage({ message: "omp usage did not finish in time." }), "omp usage did not finish in time.");
+  const row = (status, on = true) => plain(context.ompSwitch(status, on));
+  assert.deepEqual(row({ local: "ok", localAccounts: 3, signedOut: 0, accounts: 4 }), { shown: true, note: "3 accounts", problem: "" });
+  assert.equal(row({ local: "ok", localAccounts: 1 }).note, "1 account");
+  assert.equal(row({ local: "ok", localAccounts: 2, signedOut: 2 }).note, "2 accounts · 2 signed out");
+  assert.equal(row({ local: "ok", localAccounts: 0 }).note, "not signed in to anything");
+  assert.equal(row({ local: "unused", installed: true }).note, "not signed in to anything");
+  assert.deepEqual(row({ local: "error", message: "omp usage did not finish in time." }),
+    { shown: true, note: "", problem: "omp usage did not finish in time." });
+  assert.notEqual(row({ local: "error" }).problem, "", "another computer's failure comes without omp's sentence");
+  assert.deepEqual(row({ local: "off", installed: true }, false), { shown: true, note: "", problem: "" }, "off, it stays to be switched on");
+  assert.equal(row(null, false).shown, true, "off, and nothing read yet");
+  for (const [status, on] of [[null, true], [{ local: "missing" }, true], [{ local: "off", installed: false }, false]])
+    assert.equal(row(status, on).shown, false, "no omp there, no switch: " + JSON.stringify(status));
 
   assert.equal(context.ompLocalCostState([], []), "Off");
   assert.equal(context.ompLocalCostState([], ["claude"]), "Not yet read");

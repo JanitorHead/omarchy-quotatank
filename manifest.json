@@ -1461,9 +1461,9 @@
       {
         "key": "ompLocal",
         "type": "boolean",
-        "label": "Read omp's accounts",
+        "label": "Read omp on this computer",
         "defaultValue": true,
-        "description": "Read the accounts omp (Oh My Pi) is signed in to on this computer, and follow its sessions for live activity."
+        "description": "Read the accounts omp (Oh My Pi) is signed in to on this computer, and follow its sessions for live activity. Each other computer has its own switch under Settings → Sources."
       },
       {
         "key": "barAccountMode",

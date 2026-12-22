@@ -398,7 +398,7 @@ ceilings).
 **On another computer.** `scripts/computer-check.py --live HOST -- --local --accounts` runs this
 helper on another computer (see [Other computers](#other-computers)), over the same shared SSH
 connection, and passes its lines through as they come. The widget follows omp there while
-that computer is switched on under **Settings → Sources**, **Read omp's accounts** is on, and
+that computer and its **Read omp** are switched on under **Settings → Sources**, and
 the last reading found omp set up there. It puts the computer's id in front
 of the account ids in its `accounts` lines (`c-0011aabb/omp-0123456789ab`), as `usage-fetch.py`
 does for that computer's readings, so live requests mark the right account.

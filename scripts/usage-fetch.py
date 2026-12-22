@@ -8594,7 +8594,7 @@ OMP_WINDOW_SECONDS = {"5h": FIVE_HOURS, "1d": ONE_DAY, "7d": SEVEN_DAYS, "1w": S
                       "1mo": THIRTY_DAYS, "monthly": THIRTY_DAYS}
 # A native reading that failed this way has no account to show beside omp's.
 OMP_UNREAD_KINDS = frozenset({"no_credentials", "cli_unavailable"})
-OMP_SIGN_IN_AGAIN = "omp can't renew this sign-in. Sign in again in omp."
+OMP_SIGN_IN_AGAIN = "Signed out of omp on this computer. Sign in again there."
 OMP_NOT_SET_UP = "omp is installed but not set up on this computer."
 # What omp reports when its data cannot be read, or cannot be merged (merge_omp_safely).
 OMP_UNREADABLE = "omp usage returned unreadable data."
@@ -8903,6 +8903,12 @@ def omp_account_count(document: dict[str, Any] | None, provider_ids: list[str]) 
     return sum(1 for key in ("reports", "disabledCredentials") for _ in omp_rows(document, key, provider_ids))
 
 
+def omp_signed_out_count(document: dict[str, Any] | None, provider_ids: list[str]) -> int:
+    """How many of those accounts omp can no longer use until someone signs in again."""
+    entries = omp_accounts([document], provider_ids) if document is not None else []
+    return sum(1 for _provider, _identity, entry in entries if entry["errorKind"] == "expired")
+
+
 def omp_pool(capacity: Any, provider_id: str) -> dict[str, Any] | None:
     """omp's pooled capacity of the provider's accounts per window, in account-equivalents; None without any."""
     rows = [row for omp_provider, windows in (capacity.items() if isinstance(capacity, dict) else ())
@@ -9113,7 +9119,7 @@ def computer_answer(payload: Any, provider_ids: list[str]) -> dict[str, Any]:
     names = lambda key: [item for item in payload.get(key) or [] if isinstance(item, str) and item in PROVIDER_ORDER]
     omp = payload.get("omp") if isinstance(payload.get("omp"), dict) else {}
     return {"providers": providers, "installed": names("installed"), "detected": names("detected"),
-            "omp": {key: omp[key] for key in ("local", "installed", "localAccounts", "version") if key in omp}}
+            "omp": {key: omp[key] for key in ("local", "installed", "localAccounts", "signedOut", "version") if key in omp}}
 
 
 def read_computer(computer_id: str, host: str, provider_ids: list[str], timeout: float, omp_local: bool,
@@ -9159,6 +9165,8 @@ def mark_computer(provider: dict[str, Any], computer: dict[str, Any]) -> dict[st
     single = "accounts" not in provider
     for reading in [provider, *([] if single else readings_of(provider))]:
         reading["proxy" if proxy else "computer"] = {"id": computer["id"], "name": computer["host"]}
+        if reading.get("message") == OMP_SIGN_IN_AGAIN:
+            reading["message"] = OMP_SIGN_IN_AGAIN.replace("this computer", computer["host"])
         if computer["status"] == "stale":
             reading.update(stale=True, readAt=computer["readAt"])
         if proxy:
@@ -9218,8 +9226,10 @@ def unusable(reading: dict[str, Any]) -> bool:
 
 def stand_in(native: dict[str, Any], entry: dict[str, Any]) -> None:
     """A preferred reading that failed (or went stale) shows another source's reading of the same account, which
-    names where it came from; the preferred one's failure becomes the notice."""
-    failure = native.get("message") if native.get("status") != "ok" else ""
+    names where it came from; the preferred one's failure becomes the notice. An omp that is signed out of an account
+    another source reads is no failure to mention: omp's row under Settings → Sources counts it."""
+    signed_out_omp = native.get("origin") == "omp" and native.get("errorKind") == "expired"
+    failure = native.get("message") if native.get("status") != "ok" and not signed_out_omp else ""
     for key in READING_FIELDS:
         if key in entry:
             native[key] = copy.deepcopy(entry[key])
@@ -9496,8 +9506,10 @@ def build_payload(
     key_files: dict[str, Path] | None = None,
     extra_keys: dict[str, list[tuple[str, Path]]] | None = None,
     omp_local: bool = False, computers: list[tuple[str, str]] | None = None, reader: bool = False,
-    proxies: list[tuple[str, str, Path | None]] | None = None,
+    proxies: list[tuple[str, str, Path | None]] | None = None, omp_computers: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
+    """The widget's payload. `omp_local` reads omp on this computer, `omp_computers` names the other computers
+    where it is read."""
     omp = omp_executable()
     reads_local = omp_local and omp is not None and omp_set_up()
     computers = [] if reader else (computers or [])
@@ -9508,7 +9520,7 @@ def build_payload(
     with concurrent.futures.ThreadPoolExecutor(max_workers=2 + len(computers) + len(proxies)) as pool:
         local = pool.submit(read_omp_local, omp, state_dir) if reads_local else None
         version = pool.submit(omp_version, omp, state_dir) if reads_local else None
-        remote = [pool.submit(read_computer, computer_id, host, provider_ids, timeout, omp_local, base_state)
+        remote = [pool.submit(read_computer, computer_id, host, provider_ids, timeout, computer_id in omp_computers, base_state)
                   for computer_id, host in computers]
         providers = collect_providers(provider_ids, timeout, key_files, extra_keys, state_dir)
         healthy = healthy_accounts(providers)
@@ -9533,7 +9545,8 @@ def build_payload(
         update_and_attach_history(providers, state_dir)
     omp_summary = {
         "local": local_read[0], "message": clean_message(local_read[1]), "accounts": merged,
-        "localAccounts": omp_account_count(local_read[2], provider_ids), "installed": omp is not None,
+        "localAccounts": omp_account_count(local_read[2], provider_ids),
+        "signedOut": omp_signed_out_count(local_read[2], provider_ids), "installed": omp is not None,
     }
     if omp_release:
         omp_summary["version"] = omp_release
@@ -9571,6 +9584,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="local: add the accounts omp (Oh My Pi) signs in to, from `omp usage --json`.")
     parser.add_argument("--computer", action="append", default=[], metavar="ID=HOST",
                         help="Another computer to read over SSH (c- and eight hex digits, then its SSH destination).")
+    parser.add_argument("--computer-omp", action="append", default=[], metavar="ID",
+                        help="Read omp's accounts on that --computer too.")
     parser.add_argument("--reader", action="store_true",
                         help="Run as another computer's reader: no history is read or written.")
     parser.add_argument("--refresh-key", metavar="KEY",
@@ -9587,7 +9602,8 @@ def main(argv: list[str] | None = None) -> int:
         extra_keys = parse_extra_keys(args.extra_key)
         payload = build_payload(provider_ids, timeout, args.state_dir, key_files, extra_keys, omp_local=args.omp == "local",
                                 computers=parse_computers(args.computer), reader=args.reader,
-                                proxies=parse_proxies(args.proxy, args.proxy_key_file))
+                                proxies=parse_proxies(args.proxy, args.proxy_key_file),
+                                omp_computers=frozenset(args.computer_omp))
     except Exception as exc:
         payload = {
             "schemaVersion": SCHEMA_VERSION,

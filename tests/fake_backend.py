@@ -15,7 +15,7 @@ parser.add_argument("--state-dir")
 parser.add_argument("--proxy", action="append", default=[])
 parser.add_argument("--proxy-key-file", action="append", default=[])
 parser.add_argument("--key-file", action="append", default=[])
-# omp is read on this computer by default (Settings → Providers → omp), so every direct refresh passes it.
+# omp is read on this computer by default (Settings → Sources), so every direct refresh passes it.
 parser.add_argument("--omp", choices=("local",))
 # The widget asks every check to save refresh.json for its next start; these contracts do not restart.
 parser.add_argument("--refresh-key")

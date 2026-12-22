@@ -79,7 +79,7 @@ ShellRoot {
     return { generatedAt: "2030-01-15T12:00:00Z", detected: [], installed: ["claude", "codex"], omp: omp,
       providers: providers || [{ id: "claude", status: "ok", plan: "Max" }, { id: "codex", status: "ok" }] }
   }
-  readonly property var ompFound: ({ local: "ok", version: "omp/18.10.3", localAccounts: 3, accounts: 3, installed: true })
+  readonly property var ompFound: ({ local: "ok", version: "omp/18.10.3", localAccounts: 3, signedOut: 1, accounts: 3, installed: true })
 
   Component.onCompleted: {
     form = create("UsageSettings.qml", { width: 420,
@@ -148,20 +148,20 @@ ShellRoot {
   function formStep() {
     if (formPhase === 0) {
       check(form.page === "sources", "Settings opens on Sources")
-      form.page = "providers"
-      check(text("ompStatusText") === "omp 18.10 found · 3 accounts", "the omp status names the version and the accounts: " + text("ompStatusText"))
-      check(shown("ompLocal").visible && shown("ompLocalSwitch").checked, "Read omp's accounts is on by default")
+      check(shown("sourceThisComputer").visible && text("ompLocalNote") === "3 accounts · 1 signed out",
+        "omp here says how many accounts it has: " + text("ompLocalNote"))
+      check(shown("ompLocalSwitch").checked, "Read omp is on by default")
       shown("ompLocalSwitch").toggled()
       check(saved.ompLocal === false, "the switch saves ompLocal")
-      check(text("ompStatusText") === "omp found · its accounts are not read", "a switched-off reader still says omp is here")
+      form.usagePayload = payload({ local: "off", installed: true })
+      check(shown("ompLocal").visible && text("ompLocalNote") === "", "switched off, it stays to be switched on, without more words")
       host({ ompLocal: true })
       form.usagePayload = payload({ local: "missing", accounts: 0 })
-      check(!shown("ompSource").visible, "without omp there is nothing to choose")
+      check(!shown("sourceThisComputer").visible, "without omp there is nothing to choose")
       form.usagePayload = payload({ local: "unused", installed: true, message: "omp is installed but not set up on this computer." })
-      check(text("ompStatusText") === "omp is installed but not signed in to anything yet", "omp without its own state: " + text("ompStatusText"))
-      check(shown("ompLocal").visible && !shown("ompLocalHint").visible, "and the switch is back, without more words")
+      check(text("ompLocalNote") === "not signed in to anything" && !shown("ompLocalProblem").visible, "omp without its own state: " + text("ompLocalNote"))
       form.usagePayload = payload({ local: "error", message: "omp usage did not finish in time." })
-      check(Qt.colorEqual(shown("ompStatusText").color, form.urgent) && text("ompLocalHint") === "omp usage did not finish in time.",
+      check(Qt.colorEqual(shown("ompLocalProblem").color, form.urgent) && text("ompLocalProblem") === "omp usage did not finish in time.",
         "a failing omp is in the alert colour, with the backend's reason")
       form.usagePayload = payload(ompFound)
       formPhase = 1
@@ -223,6 +223,18 @@ ShellRoot {
       check(text("computerStatus-0Text") === "devbox did not accept this computer's SSH key." && shown("computerFix-0").visible
         && shown("computerFix-0").command === "ssh-copy-id devbox", "a computer that does not answer says why, with the fix")
       check(form.computersSummary() === "devbox · devbox not answering", "and the section says so: " + form.computersSummary())
+      check(!shown("computerOmp-0").visible, "omp was not found there: no switch for it")
+      var there = payload(ompFound)
+      there.computers = [{ id: computers[0].id, host: "devbox", status: "ok", omp: { local: "ok", installed: true, localAccounts: 1 } }]
+      form.usagePayload = there
+      check(shown("computerOmp-0").visible && text("computerOmp-0Note") === "1 account" && shown("computerOmp-0Switch").checked,
+        "omp there has its own switch: " + text("computerOmp-0Note"))
+      shown("ompLocalSwitch").toggled()
+      check(saved.ompLocal === false && shown("computerOmp-0Switch").checked, "omp off here leaves devbox's on")
+      shown("computerOmp-0Switch").toggled()
+      check(JSON.parse(saved.sources)[0].omp === false && JSON.parse(saved.sources)[0].on === true, "omp off there still reads devbox")
+      shown("ompLocalSwitch").toggled()
+      check(saved.ompLocal === true && !shown("computerOmp-0Switch").checked, "and on here leaves devbox's off")
       check(shown("mainComputer").visible, "with a computer switched on, the main computer can be chosen")
       shown("mainComputerSelect").changed(computers[0].id)
       check(saved.mainComputer === computers[0].id, "the choice saves mainComputer")
@@ -346,7 +358,6 @@ ShellRoot {
       shown("customize-codex").expanded = true
       check(!shown("subscriptionEnd-codex-0").visible && text("subscriptionReported-codex-0") === "OpenAI Codex reports it ends 1 Jul 2030",
         "Codex's own end date replaces the manual field: " + text("subscriptionReported-codex-0"))
-      check(form.providersSummary().indexOf("· omp") > 0, "the index says omp adds accounts")
       formPhase = 7
     } else if (formPhase === 7) {
       form.page = "bar"

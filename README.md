@@ -170,7 +170,7 @@ Local Claude Code, Codex, OpenCode, omp, and (when turned on) grok CLI history a
 
 ## omp (Oh My Pi)
 
-If you work through [omp](https://github.com/can1357/oh-my-pi), Quotatank reads what omp knows, on this computer and on every other computer you added: it merges omp's accounts into the providers you already monitor and follows omp's sessions, so requests mark their account as spending and Costs gains projects and subagents. Nothing has to listen on a port: another computer is read over SSH.
+If you work through [omp](https://github.com/can1357/oh-my-pi), Quotatank reads what omp knows, on this computer and on every other computer you added, each with its own switch: it merges omp's accounts into the providers you already monitor and follows omp's sessions, so requests mark their account as spending and Costs gains projects and subagents. Nothing has to listen on a port: another computer is read over SSH.
 
 Two lines sit under the account rows when omp runs accounts together. They name the account the next session starts on and why (`Next session: Work · first in omp's order.`) and give the share at which another account takes over when drain decides (`New sessions move to Work when Personal reaches about 65%.`). They warn about one thing at a time: an omp account whose subscription has ended while omp still signs in with it (remove it in omp), or else an account omp ranks behind the next one that ends with a share left over (`Personal ends 4 Dec with 59% unused: prioritize it in omp.`; the tooltip names the omp setting). Quotatank mirrors the ranking of oh-my-pi 18.18.8 on the limits every model shares. omp ranks again for each request, so a model with its own limit or one that needs a higher plan, or a fast tier, can go to another account; the line's tooltip says so. A proxy pool or a provider without omp accounts shows neither line.
 
@@ -188,14 +188,14 @@ Colors and control borders come from the active Omarchy theme and change with it
 
 ## Settings that apply as you go
 
-![The Providers settings page with the monitored providers first, Claude Code's card noting that its status line last reported 2 min ago, and the omp section under them, beside the Menu bar page](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/settings.png)
+![The Providers settings page with the monitored providers first, Claude Code's card noting that its status line last reported 2 min ago, beside the Menu bar page](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/settings.png)
 
 The gear opens an index of seven pages, and each row already says what the page is set to. There is no Save button: every switch, selector, and valid number applies the moment it changes, so you can compare the bar with the setting still in front of you. Keys and tokens are the exception, with an explicit **Save** that writes a private file, after which the page shows **Replace** and **Remove**. The first time, a three-step setup walks Sources, Providers and Menu bar.
 
 | Page | What lives there |
 |---|---|
-| **Sources** | This computer, **Other computers** you reach over SSH (each with a **Test** that says what to fix), **CLIProxyAPI** servers with their optional CPA Usage Keeper, and **T3 Code servers** for costs |
-| **Providers** | **Found** offers providers set up here, on another computer or behind a proxy that Quotatank is not monitoring, with **Monitor** and **Ignore**. **Monitored** gives each provider in use its own card with its mark: the plan it reads (`Claude Max 20x`) or what went wrong (`Sign-in expired`, `No key saved`) and, when signed out, a **Sign in** or **Install and sign in** button; a grip to drag it into the order tiles and chips follow; **Monitor** and **Menu bar** switches; its key editor when it takes an API key, and for Claude Code the status line setting to paste; and **Customize** to read it as used or left and pin the limits its chip shows. **More providers** folds away everything else, filterable by name, with the same buttons, a link to get each tool, and a link to each provider's key page. Last, **omp**: read its accounts |
+| **Sources** | This computer, **Other computers** you reach over SSH (each with a **Test** that says what to fix), **Read omp** for each computer that has it, **CLIProxyAPI** servers with their optional CPA Usage Keeper, and **T3 Code servers** for costs |
+| **Providers** | **Found** offers providers set up here, on another computer or behind a proxy that Quotatank is not monitoring, with **Monitor** and **Ignore**. **Monitored** gives each provider in use its own card with its mark: the plan it reads (`Claude Max 20x`) or what went wrong (`Sign-in expired`, `No key saved`) and, when signed out, a **Sign in** or **Install and sign in** button; a grip to drag it into the order tiles and chips follow; **Monitor** and **Menu bar** switches; its key editor when it takes an API key, and for Claude Code the status line setting to paste; and **Customize** to read it as used or left and pin the limits its chip shows. **More providers** folds away everything else, filterable by name, with the same buttons, a link to get each tool, and a link to each provider's key page |
 | **Menu bar** | Chips or the widget icon, the limit each chip shows, a second limit, the period tag, reset times and formats, one chip per provider or per account, how many chips the bar holds, hiding used-up providers |
 | **Alerts** | Desktop notifications, the percentage thresholds, and the low-balance amounts |
 | **Display** | Used or left, provider colors, meter style, live figure, square corners, hidden account emails, motion |
@@ -224,7 +224,7 @@ Privacy:
 
 On first open, a short setup walks **Sources** (where your agents run), **Providers** (what was found) and **Menu bar**. Everything is read together: the same account read in two places is one row.
 
-![Settings → Sources with devbox answering and ci@buildbox not answering since its last reading; under Add a computer, workstation offered as sam or as root and homeserver as pi, and a Test of workstation as sam that connected, found Python, readied the readers, read two accounts and found its agent history (Claude Code and Oh My Pi transcripts), with Add workstation; beside it Limits, where the Codex accounts read here, on devbox and through CLIProxyAPI are one list: Work spending now, Team via proxy, and Personal on devbox](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/sources.png)
+![Settings → Sources with Read omp on for this computer and for devbox, devbox answering and ci@buildbox not answering since its last reading; under Add a computer, workstation offered as sam or as root and homeserver as pi, and a Test of workstation as sam that connected, found Python, readied the readers, read two accounts and found its agent history (Claude Code and Oh My Pi transcripts), with Add workstation; beside it Limits, where the Codex accounts read here, on devbox and through CLIProxyAPI are one list: Work spending now, Team via proxy, and Personal on devbox](https://raw.githubusercontent.com/JanitorHead/omarchy-quotatank/main/docs/screenshots/sources.png)
 
 ```mermaid
 flowchart TB
@@ -341,7 +341,7 @@ The proxy's Codex, Kimi, and Antigravity accounts join the providers you monitor
 
 ### omp
 
-Nothing needs setting up: with omp signed in here or on another computer you added, **Settings → Providers → omp** shows what it found and **Read omp's accounts** is on. The [configuration reference](https://github.com/JanitorHead/omarchy-quotatank/blob/main/docs/configuration.md#omp-oh-my-pi) has the details.
+Nothing needs setting up: with omp signed in here or on another computer you added, **Read omp** is on for that computer under **Settings → Sources**, with how many accounts it has. Turn it off where you don't use omp. The [configuration reference](https://github.com/JanitorHead/omarchy-quotatank/blob/main/docs/configuration.md#omp-oh-my-pi) has the details.
 
 ### Cost history
 
