@@ -328,18 +328,18 @@ ShellRoot {
     // The group card gives every limit the same leftover verdict as its limit card.
     check(find(groupLeftover, "tankVerdict").text === "65% left over · use 27%/day",
       "a group card's leftover is the verdict: " + find(groupLeftover, "tankVerdict").text)
-    // Banked resets: a row per kind, a solid coin for a full reset; past three coins the stack becomes a count.
+    // Banked resets: a row per kind, its coin (solid for a full reset) and how many there are.
     var fullKind = find(claudeResets, "bankedResetKind-0"), fableKind = find(claudeResets, "bankedResetKind-1")
-    check(claudeResets.visible && fullKind && fullKind.name === "Full reset" && fullKind.stateText === "ready" && find(fullKind, "bankedResetCoin-0").full,
+    check(claudeResets.visible && fullKind && fullKind.name === "Full reset" && fullKind.stateText === "ready" && fullKind.countText === "×1" && find(fullKind, "bankedResetCoin").full,
       "the reset usable now comes first and reads as full: " + (fullKind ? fullKind.name + " " + fullKind.stateText : "(none)"))
-    check(fullKind.leftText === "1 day left" && fullKind.dayText.indexOf("expires ") === 0 && find(fullKind, "bankedResetCoin-0").soon,
+    check(fullKind.leftText === "1 day left" && fullKind.dayText.indexOf("expires ") === 0 && find(fullKind, "bankedResetCoin").soon,
       "a kind says how long it lasts and its last day: " + fullKind.leftText + " " + fullKind.dayText)
-    check(fableKind && fableKind.name === "5 × Fable only" && fableKind.stateText === "later" && find(fableKind, "bankedResetCoin-0").label === "F"
-      && find(fableKind, "bankedResetCoin-1") === null, "a tall stack is one coin and a count: " + (fableKind ? fableKind.name : "(none)"))
+    check(fableKind && fableKind.name === "Fable only" && fableKind.countText === "×5" && fableKind.stateText === "later"
+      && find(fableKind, "bankedResetCoin").label === "F", "each kind says how many there are: " + (fableKind ? fableKind.countText + " " + fableKind.name : "(none)"))
     check(find(claudeResets, "bankedResetNote").text === "Apply in omp: omp usage reset" && !find(claudeResets, "bankedResetApply").visible,
       "resets applied elsewhere say where")
-    check(find(find(codexResets, "bankedResetKind-0"), "bankedResetCoin-1") !== null && find(codexResets, "bankedResetKind-1") === null,
-      "Codex resets are one kind, a coin each")
+    check(find(codexResets, "bankedResetKind-0").countText === "×2" && find(codexResets, "bankedResetKind-1") === null,
+      "Codex resets are one kind")
     find(codexResets, "bankedResetApply").clicked()
     check(applies === 1, "Apply asks for the confirmation")
     var none = create("BankedResets.qml", { width: 420, nowSeconds: now, account: login("none", {}) })

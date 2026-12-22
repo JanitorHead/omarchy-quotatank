@@ -562,14 +562,17 @@ ShellRoot {
       return true
     },
     function () {
-      // The detail says when the account ends: "D Mon", with the year only when it is not this year.
+      // The row says when the account ends, "D Mon" with the year only when it is not this year, and the detail
+      // under it does not repeat it.
       var year = new Date().getFullYear()
       var endsOn = JSON.parse(widget.settings.subscriptionEnds).claude.personal.split("-").map(Number)
       var endDate = new Date(endsOn[0], endsOn[1] - 1, endsOn[2])
       var expected = endDate.getDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][endDate.getMonth()]
         + (endDate.getFullYear() === year ? "" : " " + endDate.getFullYear())
-      if (listedEnd() !== expected && waited < 150) return false
-      check(listedEnd() === expected, "the detail says when the account ends: " + listedEnd())
+      var row = namedChild(namedChild(panelRoot(), "accountRow-personal"), "accountStatus")
+      var said = row ? String(row.text) : ""
+      if (said.indexOf("Ends " + expected) !== 0 && waited < 150) return false
+      check(said.indexOf("Ends " + expected) === 0 && listedEnd() === "", "a near end is on the row only: " + said + " | " + listedEnd())
       var later = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 400)
       var laterOn = [later.getFullYear(), String(later.getMonth() + 1).padStart(2, "0"), String(later.getDate()).padStart(2, "0")].join("-")
       widget.settings = Object.assign({}, widget.settings, { subscriptionEnds: JSON.stringify({ claude: { personal: laterOn } }) })

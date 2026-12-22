@@ -371,7 +371,6 @@ Ui.BorderSurface {
             urgent: root.urgent
             foreground: root.foreground
             accent: root.accent
-            surface: "transparent"
           }
 
           PlainText {

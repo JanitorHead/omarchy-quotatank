@@ -2064,8 +2064,9 @@ Ui.Panel {
                     else if (kind === "proxy") parts.push("through " + String(account.proxy.name || "CLIProxyAPI"))
                     else if (account.standIn && account.standIn.name)
                       parts.push((UsageLogic.readingProxy(account) ? "read through " : "read on ") + String(account.standIn.name))
+                    // A near end is on the account's row already.
                     var ends = root.subscriptionEndsText(account)
-                    if (ends !== "") parts.push(ends)
+                    if (ends !== "" && UsageLogic.accountStatusLine(account, false, root.nowSeconds, null).kind !== "ends") parts.push(ends)
                     return parts.length > 0 ? " · " + parts.join(" · ") : ""
                   }
                   color: root.dim
@@ -2261,7 +2262,6 @@ Ui.Panel {
               applyEnabled: !resetBackend.active && !resetBackend.busy
               foreground: root.foreground
               urgent: root.urgent
-              surface: root.surface
               fontFamily: root.fontFamily
               onApplyRequested: root.resetDetail()
             }

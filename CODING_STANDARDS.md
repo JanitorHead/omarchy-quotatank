@@ -25,7 +25,7 @@ Text or a control that appears and disappears with a read, a request or a timer 
 ## The panel says it once, plainly
 
 - **A surface can be pressed.** Provider tiles, account rows and provider cards are tinted surfaces because you click or drag them; the accent outlines only the chosen one. Errors and notices have a border because they interrupt. Limits, runway, resets and balances are separated by space and a heading, never a card.
-- **One answer first.** A page opens with one large figure and a line that says what it means (`LimitsHero`, the Costs total). Things you hold are drawn, not listed (`ResetCoin`).
+- **One answer first.** A page opens with one large figure and a line that says what it means (`LimitsHero`, the Costs total). Things you hold are drawn with their count, not listed (`ResetCoin` and `×2`).
 - **Each fact once.** The same date, plan or percentage is not repeated in a header, a row and a footer of one view. Put it where the reader decides with it. Another view, or a tooltip, may repeat it.
 - **The interface does not explain itself.** No line says what a control or a chart is for. A hint is there only when the reader would otherwise get it wrong (a unit, a side effect, which key wins), in one sentence.
 - **Working is silent.** A label, dot or badge marks an exception (`Sign-in expired`, `no price`), not the normal state (`Connected`, `Included`).

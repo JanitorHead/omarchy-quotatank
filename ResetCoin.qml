@@ -17,8 +17,6 @@ Item {
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
-  // Painted under the coin, so coins that overlap cover each other.
-  property color surface: Commons.Color.popups.background
   property string fontFamily: Style.font.family
 
   readonly property color tone: soon ? urgent : ready ? accent : Qt.rgba(foreground.r, foreground.g, foreground.b, 0.42)
@@ -32,12 +30,6 @@ Item {
 
   implicitWidth: size
   implicitHeight: size
-
-  Rectangle {
-    anchors.fill: parent
-    radius: width / 2
-    color: root.surface
-  }
 
   // The core: solid for a full reset, a faint tint otherwise.
   Rectangle {
@@ -83,9 +75,9 @@ Item {
 
   PlainText {
     anchors.centerIn: parent
-    visible: text !== ""
+    visible: text !== "" && !root.full
     text: root.label
-    color: root.full ? root.surface : root.ready ? root.foreground : root.tone
+    color: root.ready ? root.foreground : root.tone
     font.family: root.fontFamily
     font.pixelSize: Math.max(6, Math.round(root.size * 0.32))
     font.bold: true

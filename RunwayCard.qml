@@ -176,7 +176,7 @@ Item {
             // An account not being spent keeps its lane but draws no bar: only its note.
             readonly property real endX: !laneData || laneData.idle === true ? startX
               : Math.round(laneArea.trackWidth * Math.max(0, Math.min(1, laneData.end / root.horizon)))
-            readonly property color barColor: gap ? root.alpha(root.urgent, 0.55)
+            readonly property color barColor: gap ? root.alpha(root.urgent, placement === "inside" ? 0.25 : 0.55)
               : primary ? root.foreground : Qt.darker(root.foreground, 1.35)
             readonly property string note: root.noteFor(laneData)
             readonly property real noteWidth: noteMetrics.advanceWidth(note)
@@ -184,7 +184,7 @@ Item {
             readonly property real markWidth: kind === "usedup" ? Math.max(2, Style.space(2)) : 0
             // The note goes after the bar when it fits there, else before a bar that starts late. An account bar
             // that runs to the reset needs no note: reaching the dashed reset line already says it lasts. The
-            // gap's note can sit on its own bar, which is translucent.
+            // gap's note can sit on its own bar, which then is a pale band as tall as the text.
             readonly property string placement: endX + markWidth + noteGap + noteWidth <= laneArea.trackWidth ? "after"
               : startX >= noteWidth + noteGap * 2 ? "before"
               : gap && endX - startX >= noteWidth + Style.spacing.md * 2 ? "inside" : "none"
@@ -230,7 +230,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 x: lane.startX
                 width: Math.max(0, lane.endX - lane.startX)
-                height: root.barHeight
+                height: lane.placement === "inside" ? Math.max(root.barHeight, noteMetrics.height) : root.barHeight
                 color: lane.barColor
                 visible: width > 0
 
