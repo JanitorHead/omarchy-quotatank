@@ -144,20 +144,20 @@ Item {
       // A response from an old source must never repopulate the new source.
       pendingRefresh = requested
     } else if (fetchProcess.outputTooLarge) {
-      fetchError = "Estimated-cost backend returned too much data"
+      fetchError = "The cost scan returned too much data"
     } else if (fetchProcess.timedOut) {
-      fetchError = "Estimated-cost scan timed out"
+      fetchError = "The cost scan took too long"
     } else if (!fetchProcess.exitSeen) {
-      fetchError = "Could not start python3 for estimated costs"
+      fetchError = "Could not start python3 to scan costs"
     } else if (fetchProcess.lastExit !== 0) {
-      fetchError = "Estimated-cost backend exited with status " + fetchProcess.lastExit
+      fetchError = "The cost scan failed with status " + fetchProcess.lastExit
     } else {
       var parsed = null
       try { parsed = JSON.parse(fetchProcess.body) } catch (e) { parsed = null }
       if (!parsed || parsed.schemaVersion !== 1 || !UsageLogic.isListLike(parsed.providers)
           || !UsageLogic.isListLike(parsed.models) || !UsageLogic.isListLike(parsed.periods)
           || !parsed.totals || !parsed.period || !parsed.pricing) {
-        fetchError = "Estimated-cost backend returned unreadable data"
+        fetchError = "The cost scan returned unreadable data"
       } else {
         var backendError = String(parsed.backendError || "")
         if (backendError !== "") {

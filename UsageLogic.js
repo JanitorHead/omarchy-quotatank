@@ -352,7 +352,7 @@ function quotaModeFor(text, providerId, globalMode) {
 }
 
 function quotaModeLabel(mode) {
-  return String(mode) === "Remaining" ? "Left (%)" : "Used (%)"
+  return String(mode) === "Remaining" ? "Left" : "Used"
 }
 
 // Provider order (`providerOrder`, a JSON array of provider ids). Listed providers come first in that
@@ -885,27 +885,16 @@ function paceStatusText(pace, mode) {
   return "No usage yet"
 }
 
-// What the tick and the projection mean, on hover of any limit card's verdict. Each card's line gives its figures.
+// What the projection and the tick mean, on hover of any limit's verdict. Each limit's line gives its figures.
 // Lines are wrapped by hand: the shell tooltip does not wrap text.
 var PACING_LEGEND = [
-  "The tick on each meter is the pace: where usage",
-  "would be by now if the limit were spread evenly",
-  "over its window. Blocks past the tick are use",
-  "ahead of pace.",
+  "The pale stretch past the fill is where this pace",
+  "takes the limit by its reset. The tick marks where",
+  "even use would be by now.",
   "",
-  "The line under each limit says when it would run",
-  "out: \"Runs out in …\" before it resets, \"Lasts",
-  "until reset\" if not.",
-  "",
-  "Limits of a day or less follow your recent rate",
-  "(newest use counts most). Weekly and monthly",
-  "limits follow this window's average blended with",
-  "the last 24 hours, so one busy hour or a quiet",
-  "weekend does not swing them.",
-  "",
-  "A short limit makes no projection while idle or",
-  "collecting samples; no pace in the first " + Math.round(PACE_MIN_ELAPSED_FRACTION * 100) + "%",
-  "of a window."
+  "Limits of a day or less follow your recent use.",
+  "Longer ones mix this window's average with the",
+  "last 24 hours."
 ].join("\n")
 
 // Severity order for threshold crossings. "none" means no reading and never counts as one.
@@ -1249,11 +1238,11 @@ var LOCAL_PROVIDERS = [
   { id: "codebuff", name: "Codebuff", short: "Codebuff", auth: "both", keyEnv: "CODEBUFF_API_KEY", keysUrl: "https://www.codebuff.com/profile", signIn: "Run codebuff login, or save a key", lightIcon: true },
   { id: "huggingface", name: "Hugging Face", short: "Hugging Face", auth: "both", keyEnv: "HF_TOKEN", keysUrl: "https://huggingface.co/settings/tokens", signIn: "Run hf auth login, or save a token" },
   { id: "zai", name: "Z.ai Coding Plan", short: "Z.ai", auth: "key", keyEnv: "Z_AI_API_KEY", keysUrl: "https://z.ai/manage-apikey/apikey-list", signIn: "Save a Z.ai API key", lightIcon: true },
-  { id: "minimax", name: "MiniMax Coding Plan", short: "MiniMax", auth: "key", keyEnv: "MINIMAX_CODING_API_KEY", keysUrl: "https://platform.minimax.io/console/plan", signIn: "Save a MiniMax Subscription Key (it starts with sk-cp-)" },
+  { id: "minimax", name: "MiniMax Coding Plan", short: "MiniMax", auth: "key", keyEnv: "MINIMAX_CODING_API_KEY", keysUrl: "https://platform.minimax.io/console/plan", keyHelp: "A Subscription Key: it starts with sk-cp-.", signIn: "Save a MiniMax Subscription Key" },
   { id: "synthetic", name: "Synthetic", short: "Synthetic", auth: "key", keyEnv: "SYNTHETIC_API_KEY", keysUrl: "https://synthetic.new/user-settings/api", signIn: "Save a Synthetic API key", lightIcon: true },
   { id: "chutes", name: "Chutes", short: "Chutes", auth: "key", keyEnv: "CHUTES_API_KEY", keysUrl: "https://chutes.ai/app/settings/api-keys", signIn: "Save a Chutes API key", lightIcon: true },
   { id: "ollama", name: "Ollama Cloud", short: "Ollama", auth: "key", keyEnv: "OLLAMA_API_KEY", keysUrl: "https://ollama.com/settings/keys", signIn: "Save an Ollama API key", lightIcon: true },
-  { id: "warp", name: "Warp", short: "Warp", auth: "key", keyEnv: "WARP_API_KEY", keysUrl: "https://oz.warp.dev/settings", signIn: "Save a personal Warp API key (Warp → Settings → Cloud platform → API keys)" },
+  { id: "warp", name: "Warp", short: "Warp", auth: "key", keyEnv: "WARP_API_KEY", keysUrl: "https://oz.warp.dev/settings", keyHelp: "A personal key, from Warp → Settings → Cloud platform → API keys.", signIn: "Save a personal Warp API key" },
   { id: "zenmux", name: "ZenMux", short: "ZenMux", auth: "key", keyEnv: "ZENMUX_MANAGEMENT_API_KEY", keysUrl: "https://zenmux.ai/platform/management", signIn: "Save a ZenMux management key", lightIcon: true },
   { id: "clinepass", name: "Cline", short: "Cline", auth: "key", keyEnv: "CLINE_API_KEY", keysUrl: "https://app.cline.bot/dashboard/account?tab=api-keys", signIn: "Save a Cline API key", lightIcon: true },
   { id: "alibaba", name: "Alibaba Coding Plan", short: "Alibaba", auth: "key", keyEnv: "ALIBABA_CODING_PLAN_API_KEY", keysUrl: "https://modelstudio.console.alibabacloud.com/ap-southeast-1/?tab=coding-plan#/efm/coding_plan", signIn: "Save an Alibaba Coding Plan API key" },
@@ -1268,11 +1257,11 @@ var LOCAL_PROVIDERS = [
   { id: "openrouter", name: "OpenRouter", short: "OpenRouter", auth: "key", money: true, keyEnv: "OPENROUTER_API_KEY", keysUrl: "https://openrouter.ai/settings/keys", signIn: "Save an OpenRouter key" },
   { id: "deepseek", name: "DeepSeek", short: "DeepSeek", auth: "key", money: true, keyEnv: "DEEPSEEK_API_KEY", keysUrl: "https://platform.deepseek.com/api_keys", signIn: "Save a DeepSeek key" },
   { id: "moonshot", name: "Moonshot", short: "Moonshot", auth: "key", money: true, keyEnv: "MOONSHOT_API_KEY", keysUrl: "https://platform.kimi.ai/console/api-keys", signIn: "Save a Moonshot key", lightIcon: true },
-  { id: "venice", name: "Venice", short: "Venice", auth: "key", money: true, keyEnv: "VENICE_API_KEY", keysUrl: "https://venice.ai/settings/api", signIn: "Save a Venice Admin API key (inference keys cannot read the balance)", lightIcon: true },
+  { id: "venice", name: "Venice", short: "Venice", auth: "key", money: true, keyEnv: "VENICE_API_KEY", keysUrl: "https://venice.ai/settings/api", keyHelp: "An Admin key: inference keys cannot read the balance.", signIn: "Save a Venice Admin API key", lightIcon: true },
   { id: "deepinfra", name: "DeepInfra", short: "DeepInfra", auth: "key", money: true, keyEnv: "DEEPINFRA_API_KEY", keysUrl: "https://deepinfra.com/dash/api_keys", signIn: "Save a DeepInfra key", lightIcon: true },
   { id: "vercel", name: "Vercel AI Gateway", short: "Vercel", auth: "key", money: true, keyEnv: "AI_GATEWAY_API_KEY", keysUrl: "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys", signIn: "Save an AI Gateway key", lightIcon: true },
   { id: "poe", name: "Poe", short: "Poe", auth: "key", money: true, keyEnv: "POE_API_KEY", keysUrl: "https://poe.com/api/keys", signIn: "Save a Poe API key" },
-  { id: "atlascloud", name: "Atlas Cloud", short: "Atlas", auth: "key", money: true, keyEnv: "ATLASCLOUD_API_KEY", keysUrl: "https://www.atlascloud.ai/console", signIn: "Save an Atlas Cloud API key with balance access", lightIcon: true },
+  { id: "atlascloud", name: "Atlas Cloud", short: "Atlas", auth: "key", money: true, keyEnv: "ATLASCLOUD_API_KEY", keysUrl: "https://www.atlascloud.ai/console", keyHelp: "A key with balance access.", signIn: "Save an Atlas Cloud API key", lightIcon: true },
   { id: "hyper", name: "Charm Hyper", short: "Hyper", auth: "key", money: true, keyEnv: "HYPER_API_KEY", keysUrl: "https://hyper.charm.land", signIn: "Save a Hyper API key" },
   { id: "sailresearch", name: "Sail Research", short: "Sail", auth: "key", money: true, keyEnv: "SAIL_API_KEY", keysUrl: "https://app.sailresearch.com", signIn: "Save a Sail Research API key", lightIcon: true },
   { id: "sofya", name: "Sofya", short: "Sofya", auth: "key", money: true, keyEnv: "SOFYA_API_KEY", keysUrl: "https://sofya.co/dashboard", signIn: "Save a Sofya API key" },
@@ -1508,8 +1497,8 @@ function claudeStatusLineState(reading, hookPath, nowSeconds) {
   if (line.added === true) {
     var reported = Date.parse(String(line.reportedAt || "")) / 1000
     return { tone: "ok", hint: "", setting: "", text: isFinite(reported)
-      ? "In Claude Code's status line" + where + " · last report " + barAgoText(Number(nowSeconds) - reported) + " ago"
-      : "In Claude Code's status line" + where + ". Open Claude Code and send a message." }
+      ? "Claude Code" + where + " reported " + barAgoText(Number(nowSeconds) - reported) + " ago"
+      : "Waiting for Claude Code" + where + ": open it and send a message." }
   }
   var file = "~/.claude/settings.json" + where
   var hint = "Claude Code reports a subscription's limits only to its status line. "
@@ -1821,12 +1810,14 @@ function providerStatus(entry, reading, hasKey, checking, withButton) {
   var pending = { text: checking ? "Checking…" : "Not checked yet", tone: "muted" }
   if (!reading) return pending
   var plan = String(reading.plan || "")
-  if (reading.status === "ok") return { text: "Connected" + (plan !== "" ? " · " + plan : ""), tone: "ok" }
+  // A working provider names its plan and nothing else: only a problem gets words. A plan that repeats the
+  // provider's name, or "API key" over the key's own row, says nothing new.
+  if (reading.status === "ok") return { text: plan === entry.name || entry.auth === "key" && plan === "API key" ? "" : plan, tone: "ok" }
   if (reading.status !== "error") return { text: "", tone: "muted" }
   var kind = String(reading.errorKind || "")
   // Claude Code is signed in and only its status line is missing: the card's status line block says what to add.
   if (kind === "statusline") return { text: "Signed in" + (plan !== "" ? " · " + plan : ""), tone: "muted" }
-  var hint = withButton ? "" : " — " + entry.signIn
+  var hint = withButton ? "" : ". " + entry.signIn
   if (kind === "no_credentials") {
     if (hasKey) return pending
     return entry.auth === "key" ? { text: "No key saved", tone: "muted" }
@@ -1845,7 +1836,7 @@ function providerStatus(entry, reading, hasKey, checking, withButton) {
 function keyHint(entry) {
   return (entry.keyHelp ? entry.keyHelp + " " : "")
     + (entry.auth === "both" ? "Optional: used instead of the sign-in. " : "")
-    + (entry.keyEnv ? entry.keyEnv + " in the environment takes precedence." : "")
+    + (entry.keyEnv ? entry.keyEnv + ", if set, is used first." : "")
 }
 
 // The one-click way to fix a provider that is not signed in, or `kind: ""` when there is nothing to
@@ -2060,35 +2051,34 @@ function accountResetNote(account) {
   var where = computer ? String(computer.name || "another computer") : ""
   // A Claude row read through omp shows omp's figures (its status line reading gives way to them).
   if (account.origin === "omp" || (account.id === "claude" && contains(listOrEmpty(account.origins), "omp")))
-    return "Apply it in omp" + (where ? " on " + where : "") + ": omp usage reset."
-  if (computer) return "Its sign-in is on " + where + ": apply it there."
-  if (account.id === "codex") return "Codex resets are applied through CLIProxyAPI."
-  return "Apply it in Claude Code."
+    return "Apply in omp" + (where ? " on " + where : "") + ": omp usage reset"
+  if (computer) return "Apply on " + where + ", where it is signed in."
+  if (account.id === "codex") return "Apply through CLIProxyAPI."
+  return "Apply in Claude Code."
 }
 
-// The limits a banked reset clears, as a phrase: "the weekly and Fable weekly limits". Empty without names.
+// The limits a banked reset clears, as a phrase: "weekly and Fable weekly". Empty without names.
 function resetClearsText(names) {
   var list = []
   var raw = listOrEmpty(names)
   for (var i = 0; i < raw.length; i++) list.push(String(raw[i]))
-  if (list.length === 0) return ""
-  var joined = list.length === 1 ? list[0] : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]
-  return "the " + joined + (list.length === 1 ? " limit" : " limits")
+  if (list.length < 2) return list.join("")
+  return list.slice(0, -1).join(", ") + " and " + list[list.length - 1]
 }
 
 // Claude's banked resets, one line per group: those usable now, then each group that waits, with the limits it
-// clears and when it expires ("2 resets later, for the Fable weekly limit, expire 9 Mar"). Waiting resets a
-// reading does not group (an older reader on another computer) get one plain line. Empty for a reading without the
-// usable-now split (Codex). The row's badge joins the lines in its tooltip; the detail's card lists them.
+// clears and when it expires ("2 later · Fable weekly · expire 9 Mar"), under a heading that says they are banked
+// resets. Waiting resets a reading does not group (an older reader on another computer) get one plain line. Empty
+// for a reading without the usable-now split (Codex). The row's badge and the detail both list them.
 function accountResetLines(account, nowSeconds) {
   var credits = account && account.credits
   if (!credits || typeof credits.resetCreditsUsableNow !== "number") return []
   function line(count, when, clears, expires) {
-    var text = count + " reset" + (count === 1 ? "" : "s") + " " + when
+    var text = count + " " + when
     var phrase = resetClearsText(clears)
-    if (phrase !== "") text += ", for " + phrase
+    if (phrase !== "") text += " · " + phrase
     if (typeof expires === "number" && isFinite(expires) && expires > 0)
-      text += ", expire" + (count === 1 ? "s " : " ") + dayText(expires, nowSeconds)
+      text += " · expire" + (count === 1 ? "s " : " ") + dayText(expires, nowSeconds)
     return text
   }
   var lines = []
@@ -2122,7 +2112,7 @@ function accountResetBadge(account, warningThreshold, nowSeconds) {
   for (var c = 0; c < clearNames.length; c++) clears.push(String(clearNames[c]))
   var fableOnly = clears.length > 0 && clears.every(function(name) { return name === "Fable weekly" })
   var label = fableOnly ? usable + " Fable" : usable + " reset" + (usable === 1 ? "" : "s")
-  var tooltip = claude ? accountResetLines(account, nowSeconds).join(" · ") : accountResetLabel(account)
+  var tooltip = [accountResetLabel(account)].concat(accountResetLines(account, nowSeconds))
   var remaining = []
   var windows = listOrEmpty(account.windows)
   for (var w = 0; w < windows.length; w++) {
@@ -2134,7 +2124,8 @@ function accountResetBadge(account, warningThreshold, nowSeconds) {
   }
   var dim = remaining.length > 0 && Math.min.apply(null, remaining) > warningThreshold
   var note = accountResetNote(account)
-  return { label: label, tooltip: note ? tooltip + " · " + note : tooltip, dim: dim, actionable: accountResetActionable(account) }
+  if (note) tooltip.push(note)
+  return { label: label, tooltip: tooltip.join("\n"), dim: dim, actionable: accountResetActionable(account) }
 }
 
 // Whether a limit row is the one a reset clears, by its label ("Fable weekly", "5-hour limit"), its id slug, or
@@ -2351,18 +2342,17 @@ function costDeltaText(delta, days) {
 
 // Breakdown dimensions the payload can fill: models always, projects and agents when present.
 function costBreakdownModes(payload) {
-  var modes = [{ value: "model", label: "Model" }]
-  if (payload && listOrEmpty(payload.projects).length > 0) modes.push({ value: "project", label: "Project" })
-  if (payload && listOrEmpty(payload.agents).length > 0) modes.push({ value: "agent", label: "Agent" })
+  var modes = [{ value: "model", label: "Models" }]
+  if (payload && listOrEmpty(payload.projects).length > 0) modes.push({ value: "project", label: "Projects" })
+  if (payload && listOrEmpty(payload.agents).length > 0) modes.push({ value: "agent", label: "Agents" })
   return modes
 }
 
-// The pricing note a model row has always carried.
+// What is unusual about a model row's price; the bundled base rates are the rule and go unsaid.
 function costModelNote(row) {
   if (!row) return ""
-  if (row.costUsd === null || row.costUsd === undefined) return "pricing unavailable"
+  if (row.costUsd === null || row.costUsd === undefined) return "no price"
   if (Number(row.customPricedRecords || 0) > 0) return "custom prices"
-  if (Number(row.basePricedRecords || 0) > 0) return "base rates"
   if (row.costSource === "providerReported") return "reported cost"
   return ""
 }
@@ -2462,9 +2452,8 @@ function costHeatmapText(cell, hourLabel) {
   return when + " · " + (cell.cost === null ? "not priced" : formatUsd(cell.cost)) + " · " + costRequestsText(cell.records)
 }
 
-// "92% read from cache · saved $3,412.00": the share of input tokens served from cache, from the
-// totals any source reports, also split as `percent` and `label` for the panel's value column.
-// Null without cached input.
+// The share of input tokens served from cache, from the totals any source reports: { share, percent: "92%",
+// saved: "saved $3,412.00" or "" }. Null without cached input.
 function costCacheSummary(totals) {
   if (!totals) return null
   var cached = Number(totals.cachedInputTokens)
@@ -2474,11 +2463,9 @@ function costCacheSummary(totals) {
   var share = Math.min(1, cached / input)
   var percent = Math.round(share * 100)
   if (percent >= 100 && share < 1) percent = 99
-  var label = "read from cache"
   var saved = Number(totals.cacheSavingsUsd)
-  if (totals.cacheSavingsUsd !== null && totals.cacheSavingsUsd !== undefined && isFinite(saved) && saved > 0)
-    label += " · saved " + formatUsd(saved)
-  return { share: share, percent: percent + "%", label: label, text: percent + "% " + label }
+  var known = totals.cacheSavingsUsd !== null && totals.cacheSavingsUsd !== undefined && isFinite(saved) && saved > 0
+  return { share: share, percent: percent + "%", saved: known ? "saved " + formatUsd(saved) : "" }
 }
 
 // Whether the cost scan read the omp sessions on this computer. Live requests come only from those
@@ -2492,7 +2479,7 @@ function costScanHasOmp(sources) {
   return false
 }
 
-// Footer line naming where the totals come from: "Local transcripts + devbox + T3 on Lab · live".
+// Footer line naming where the totals come from: "This computer + devbox + T3 on Lab · live".
 function costSourceSummary(sources, live) {
   var list = listOrEmpty(sources)
   var local = false
@@ -2510,7 +2497,7 @@ function costSourceSummary(sources, live) {
     }
   }
   var parts = []
-  if (local) parts.push("Local transcripts")
+  if (local) parts.push("This computer")
   parts = parts.concat(computers)
   for (var j = 0; j < servers.length; j++) parts.push("T3 on " + servers[j])
   if (parts.length > 3) parts = [parts[0], (parts.length - 1) + " more sources"]
@@ -2729,33 +2716,6 @@ function migrateSources(settings) {
 // Setup runs while `setupDone` is false: set on a fresh install (migrateSources) and by Run setup again.
 function setupWanted(settings) {
   return !!settings && settings.setupDone === false
-}
-
-// The one-line explanations shown the first time each part appears; `hintsDismissed` is a JSON list of ids.
-var HINT_IDS = ["accounts", "runway", "forecast", "heatmap"]
-var HINT_TEXT = {
-  accounts: "One row per account: its 5-hour and weekly limits, which move while it spends. Select a row for its limits.",
-  runway: "How long your accounts last at the current pace, from now on the left to the reset on the right. A gap lane is time with nothing left.",
-  forecast: "Past the fill, the meter shows where the current pace takes the limit before the reset.",
-  heatmap: "When you spend: the last 7 days by hour, darker means more. Hover a cell to read it."
-}
-
-function dismissedHints(settings) {
-  var raw = settings && settings.hintsDismissed !== undefined ? settings.hintsDismissed : "[]"
-  var list = []
-  try { list = typeof raw === "string" ? JSON.parse(raw) : raw } catch (e) { list = [] }
-  return listOrEmpty(list).filter(function(id) { return HINT_IDS.indexOf(id) >= 0 })
-}
-
-function hintShown(settings, id) {
-  return HINT_IDS.indexOf(id) >= 0 && dismissedHints(settings).indexOf(id) < 0
-}
-
-// The `hintsDismissed` value once `id` is dismissed.
-function hintsDismissing(settings, id) {
-  var list = dismissedHints(settings)
-  if (HINT_IDS.indexOf(id) >= 0 && list.indexOf(id) < 0) list.push(id)
-  return JSON.stringify(list)
 }
 
 // ---- Other computers (sources of kind "computer"), read over SSH by the backends.
@@ -3903,7 +3863,7 @@ function accountState(provider, options) {
     routing: {
       next: routingLine(routing.next),
       switchPoint: routingLine(routing.switchPoint),
-      warning: routingLine(routing.warning)
+      warning: routing.warning
     },
     dots: { dots: accounts.length > 1 ? dots : [], extra: accounts.length > 1 ? stable.length - shown.length : 0 }
   }
@@ -4071,9 +4031,10 @@ function routingName(accounts, index, opts) {
   return accountName(Object.assign({}, accounts[index], { active: false }), opts.extraKeys, opts.hideEmails, index + 1)
 }
 
-// The three routing lines for `ranked`, the omp candidates the caller ranked once (ompRankedFor), in `mode`.
+// The three routing lines for `ranked`, the omp candidates the caller ranked once (ompRankedFor), in `mode`. The
+// warning is a { text, tooltip } or null: its text fits one line, its tooltip says why.
 function ompRoutingLines(provider, opts, mode, ranked) {
-  var lines = { next: "", switchPoint: "", warning: "" }
+  var lines = { next: "", switchPoint: "", warning: null }
   var accounts = providerAccounts(provider)
   if (proxyPool(provider)) return lines
   var now = Number(opts.nowSeconds)
@@ -4086,7 +4047,9 @@ function ompRoutingLines(provider, opts, mode, ranked) {
   }
   if (!hasOmp || mode !== "together") return lines
   if (endedAccount >= 0) {
-    lines.warning = routingName(accounts, endedAccount, opts) + "'s subscription ended, but omp still signs in with it: remove it in omp."
+    var endedName = routingName(accounts, endedAccount, opts)
+    lines.warning = { text: endedName + " has ended: remove it in omp.",
+      tooltip: endedName + "'s subscription ended, but omp still signs in with it." }
   }
   if (ranked.length === 0) return lines
   var name = routingName(accounts, ranked[0].index, opts)
@@ -4095,12 +4058,12 @@ function ompRoutingLines(provider, opts, mode, ranked) {
   lines.next = "Next session: " + name + " · " + ompReasonText(reason, runnerName)
   var percent = reason === "drain" && ranked.length > 1 ? ompSwitchPercent(accounts[ranked[0].index], ranked[0], ranked[1], now) : null
   if (percent !== null) lines.switchPoint = "New sessions move to " + runnerName + " when " + name + " reaches about " + percent + "%."
-  if (lines.warning === "") lines.warning = ompLeftoverWarning(accounts, ranked, opts, now)
+  if (lines.warning === null) lines.warning = ompLeftoverWarning(accounts, ranked, opts, now)
   return lines
 }
 
 // The account behind omp's next pick with the most left over at its subscription end (accountLeftover, deadline
-// "end"): omp spends that share only after the next account, so the line says to raise its priority. Empty when
+// "end"): omp spends that share only after the next account, so the line says to raise its priority. Null when
 // no account behind next has a leftover at its end.
 function ompLeftoverWarning(accounts, ranked, opts, now) {
   var best = null
@@ -4110,11 +4073,11 @@ function ompLeftoverWarning(accounts, ranked, opts, now) {
       best = { index: ranked[i].index, left: left }
     }
   }
-  if (best === null) return ""
-  var leftoverAccount = accounts[best.index]
-  var nextName = routingName(accounts, ranked[0].index, opts)
-  return routingName(accounts, best.index, opts) + " ends " + subscriptionEndLabel(leftoverAccount.subscription, now)
-    + " with " + Math.round(best.left.percent) + "% left over: omp spends it only after " + nextName + ". Raise its priority in omp (auth.accountPolicies)."
+  if (best === null) return null
+  var ending = routingName(accounts, best.index, opts) + " ends " + subscriptionEndLabel(accounts[best.index].subscription, now)
+  return { text: ending + " with " + Math.round(best.left.percent) + "% unused: prioritize it in omp.",
+    tooltip: "omp spends it only after " + routingName(accounts, ranked[0].index, opts)
+      + ". Raise its priority under auth.accountPolicies." }
 }
 
 // The share at which the next account's drain falls to the runner-up's (rank.ts required drain): the
@@ -4213,10 +4176,11 @@ function accountLeftover(account, nowSeconds) {
   return best
 }
 
-// The dates where an account loses something, in date order: its next limit reset of a day or longer (with the
-// leftover that reset leaves at `now`), the banked reset's expiry and the subscription end. Empty for an ended or missing account.
+// The dates where an account loses something, in date order: its next limit reset of a day or longer, the banked
+// reset's expiry and the subscription end, each as { day, text }. The limit itself says what its reset leaves over.
+// Empty for an ended or missing account, and when the reset is the only date: its limit already says it.
 // `listedSince` (default `now`) keeps a limit reset that passed after it: a reset that passes between two readings
-// stays listed until the next reading. Only the reset filter uses it; the leftover and the other dates use `now`.
+// stays listed until the next reading. Only the reset filter uses it; the other dates use `now`.
 function comingUpItems(account, nowSeconds, listedSince) {
   var now = finiteOrNull(nowSeconds)
   var listed = finiteOrNull(listedSince)
@@ -4231,15 +4195,14 @@ function comingUpItems(account, nowSeconds, listedSince) {
     if (windowSeconds !== null && windowSeconds >= PACE_DAY_SECONDS && resetsAt !== null && resetsAt > listed && (next === null || resetsAt < next.at)) next = { row: windows[i], at: resetsAt }
   }
   if (next !== null) {
-    var left = windowLeftover(next.row, account, now)
-    items.push({ kind: "reset", at: next.at, tone: "dim",
-      text: String(next.row.label || "Limit") + " resets " + dayText(next.at, now) + (left ? " · " + Math.round(left.percent) + "% left over" : "") })
+    items.push({ kind: "reset", at: next.at, day: dayText(next.at, now), text: String(next.row.label || "Limit") + " resets" })
   }
   var expires = account.credits ? finiteOrNull(account.credits.resetCreditsExpiresAt) : null
-  if (expires !== null && expires > now) items.push({ kind: "banked", at: expires, tone: "dim", text: "Banked reset expires " + dayText(expires, now) })
+  if (expires !== null && expires > now) items.push({ kind: "banked", at: expires, day: dayText(expires, now), text: "Banked reset expires" })
   var endsAt = account.subscription ? finiteOrNull(account.subscription.endsAt) : null
   var endsOn = subscriptionEndLabel(account.subscription, now)
-  if (endsAt !== null && endsAt > now && endsOn !== "") items.push({ kind: "end", at: endsAt, tone: "dim", text: "Subscription ends " + endsOn })
+  if (endsAt !== null && endsAt > now && endsOn !== "") items.push({ kind: "end", at: endsAt, day: endsOn, text: "Subscription ends" })
+  if (items.length === 1 && items[0].kind === "reset") return []
   return items.sort(function (a, b) { return a.at - b.at })
 }
 
@@ -4349,8 +4312,9 @@ function forecastText(forecast, mode, clock, leftover) {
   if (pace.exhausted) return { text: "used up", urgent: true }
   if (forecast.runsOut) return { text: "runs out " + clock(forecast.runsOutAt) + " · " + expectedText(pace, mode), urgent: true }
   if (leftover && (pace.state === "projecting" || pace.state === "no-usage")) {
-    var when = leftover.deadline === "end" ? "at subscription end" : "at reset"
-    return { text: Math.round(leftover.percent) + "% left over " + when + " · use " + Math.round(leftover.perDay) + "%/day to spend it", urgent: false }
+    // The reset is the date beside it; only the other deadline, the subscription's end, needs naming.
+    return { text: Math.round(leftover.percent) + "% left over" + (leftover.deadline === "end" ? " when it ends" : "")
+      + " · use " + Math.round(leftover.perDay) + "%/day", urgent: false }
   }
   if (pace.state === "projecting") return { text: "lasts until reset", urgent: false }
   if (pace.state === "idle") return { text: "idle " + formatDuration(pace.idleSeconds), urgent: false }
@@ -4530,7 +4494,7 @@ function accountRunway(provider, mode, counted, nowSeconds, order) {
   }
 }
 
-// "Pool: 55% left this week · 2 accounts", the pool total (see poolTotal) of the runway's window.
+// "55% left this week across 2 accounts", the pool total (see poolTotal) of the runway's window.
 function poolLine(provider, row) {
   var seconds = finiteOrNull(row && row.windowSeconds)
   if (seconds === null) return ""
@@ -4544,7 +4508,7 @@ function poolLine(provider, row) {
   var counts = pool.counted < pool.total
     ? pool.counted + " of " + pool.total + " accounts"
     : pool.counted + (pool.counted === 1 ? " account" : " accounts")
-  return "Pool: " + pool.percent + "% left this " + period + " · " + counts
+  return pool.percent + "% left this " + period + " across " + counts
 }
 
 // Whether a window reset between two readings of it ({ used, resetsAt }, resetsAt in epoch seconds or

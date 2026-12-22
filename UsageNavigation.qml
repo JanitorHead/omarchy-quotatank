@@ -19,6 +19,9 @@ Column {
   property real cardRadius: 0
   // Panel's Motion: the sliding tab indicator and the tiles follow reduced motion like the rest.
   property var motion: null
+  // Room the tabs leave on their right for the panel's own buttons.
+  property real trailingWidth: 0
+  readonly property real tabsHeight: viewTabs.height
   readonly property bool providerVisible: viewMode === "limits" && providerOptions.length > 1
   readonly property alias tiles: providerTiles
 
@@ -30,7 +33,8 @@ Column {
   UsageTabs {
     id: viewTabs
     objectName: "usageViewTabs"
-    width: parent.width
+    width: parent.width - root.trailingWidth
+    fontSize: Style.font.body
     options: root.viewOptions
     value: root.viewMode
     foreground: root.foreground

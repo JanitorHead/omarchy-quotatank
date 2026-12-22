@@ -17,7 +17,6 @@ Column {
   property var rows: []
   property string focusedProvider: ""
   property string isolatedProvider: ""
-  property bool hintSeen: false
   property real valueWidth: Style.space(64)
   property real barWidth: Style.space(96)
   property var motion: null
@@ -36,8 +35,6 @@ Column {
     for (var i = 0; i < rows.length; i++) map[rows[i].id] = rows[i]
     return map
   }
-  readonly property string isolatedName: isolatedProvider !== "" && rowById[isolatedProvider]
-    ? String(rowById[isolatedProvider].name) : ""
   // Widest value shown, so the panel can line the value columns of both lists up.
   readonly property real widestValue: {
     var widest = 0
@@ -61,31 +58,43 @@ Column {
 
   Item {
     width: parent.width
-    implicitHeight: Math.max(title.implicitHeight, hint.implicitHeight) + Style.spacing.md
+    implicitHeight: Math.max(title.implicitHeight, showAll.implicitHeight) + Style.spacing.md
 
     Ui.PanelSectionHeader {
       id: title
       anchors.left: parent.left
       anchors.top: parent.top
-      text: "BY PROVIDER"
+      text: "Providers"
       foreground: root.foreground
       fontFamily: root.fontFamily
     }
 
+    // The way back from one provider alone; its place is kept, so choosing one moves nothing.
     PlainText {
-      id: hint
-      objectName: "costProviderHint"
+      id: showAll
+      objectName: "costShowAll"
       anchors.right: parent.right
-      anchors.left: title.right
-      anchors.leftMargin: Style.spacing.controlGap
+      anchors.rightMargin: Style.spacing.md
       anchors.baseline: title.baseline
-      horizontalAlignment: Text.AlignRight
-      text: root.isolatedName !== "" ? root.isolatedName + " only · click again for all"
-        : root.interactive && !root.hintSeen ? "hover to focus · click to isolate" : ""
-      elide: Text.ElideLeft
-      color: root.dim
+      opacity: root.isolatedProvider !== "" ? 1 : 0
+      text: "Show all"
+      color: showAllArea.containsMouse ? root.foreground : root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
+      font.underline: showAllArea.containsMouse
+      Accessible.role: Accessible.Button
+      Accessible.name: "Show all providers"
+      Accessible.ignored: root.isolatedProvider === ""
+
+      MouseArea {
+        id: showAllArea
+        anchors.fill: parent
+        anchors.margins: -Style.spacing.sm
+        enabled: root.isolatedProvider !== ""
+        hoverEnabled: enabled
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.isolateRequested(root.isolatedProvider)
+      }
     }
   }
 

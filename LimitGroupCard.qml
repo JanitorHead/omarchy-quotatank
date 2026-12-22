@@ -3,13 +3,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui as Ui
 import "UsageLogic.js" as UsageLogic
 
-// One card for every limit of the account, for the group meter styles (Tanks, Gauges, Rings, Compact).
+// Every limit of the account in one drawing, for the group meter styles (Tanks, Gauges, Rings, Compact).
 // The style draws the limits side by side, nested or as lines; each builds a LimitModel per window from
-// what this host gives it (see MeterProjection.qml for the shared part of the contract).
-Ui.BorderSurface {
+// what this host gives it (see MeterProjection.qml for the shared part of the contract). Like LimitCard it
+// has no box; the style marks a stressed limit itself.
+Item {
   id: root
 
   // The account's windows, in card order (shortest first).
@@ -22,7 +22,6 @@ Ui.BorderSurface {
   property color providerColor: foreground
   property color dim: Qt.darker(foreground, 1.55)
   property string fontFamily: Style.font.family
-  property real cardRadius: 0
   property real nowSeconds: 0
   property string clockFormat: "HH:mm"
   property var motion: null
@@ -40,14 +39,6 @@ Ui.BorderSurface {
   readonly property var model: null
   readonly property color tone: root.providerColor
   readonly property bool markShown: groupHover.hovered
-  readonly property bool anyStressed: {
-    for (var i = 0; i < root.windows.length; i++) if (root.stressed(root.windows[i])) return true
-    return false
-  }
-  readonly property bool anyCritical: {
-    for (var i = 0; i < root.windows.length; i++) if (root.severityOf(root.windows[i]) === "critical") return true
-    return false
-  }
 
   function alpha(color, opacity) {
     return Qt.rgba(color.r, color.g, color.b, opacity)
@@ -95,13 +86,7 @@ Ui.BorderSurface {
     return UsageLogic.forecastText(limit ? limit.forecast : null, root.quotaMode, root.clock, limit ? limit.leftover : null)
   }
 
-  implicitHeight: meterView.implicitHeight + contentTopInset + contentBottomInset
-  color: root.anyCritical ? alpha(root.urgent, 0.09) : Style.normalFillFor(root.foreground, Commons.Color.accent, root.urgent)
-  borderSpec: root.anyStressed
-    ? Border.flat(alpha(root.urgent, root.anyCritical ? 0.45 : 0.28), Style.spacing.hairline)
-    : Border.controlSpec("normal", root.foreground, Commons.Color.accent, root.urgent)
-  padding: Style.spacing.xxl
-  radius: root.cardRadius
+  implicitHeight: meterView.implicitHeight
 
   Accessible.role: Accessible.StaticText
   Accessible.name: {
@@ -119,9 +104,7 @@ Ui.BorderSurface {
   MeterView {
     id: meterView
     objectName: "limitGroupMeter"
-    x: root.contentLeftInset
-    y: root.contentTopInset
-    width: root.width - root.contentLeftInset - root.contentRightInset
+    width: root.width
     host: root
     variant: "group"
     styleId: root.meterStyle

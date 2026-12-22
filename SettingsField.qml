@@ -172,7 +172,7 @@ FocusScope {
         anchors.fill: parent
         color: Style.controlFill(edit.activeFocus, hover.hovered, root.foreground, Commons.Color.accent)
         borderSpec: box.spec
-        radius: Style.space(6)
+        radius: Style.cornerRadius
       }
       HoverHandler { id: hover; cursorShape: Qt.IBeamCursor }
       // Clicks in the padding still focus the text.
@@ -282,7 +282,7 @@ FocusScope {
       background: Ui.BorderSurface {
         color: Style.controlFill(field.activeFocus, field.hovered, field.foreground, field.accent)
         borderSpec: Border.controlSpec(field.activeFocus ? "focus" : field.hovered ? "hover-cursor" : "normal", field.foreground, field.accent)
-        radius: Style.space(6)
+        radius: Style.cornerRadius
       }
       // A read-only input draws no cursor of its own, and this one is edited: draw it here. Qt
       // creates the delegate once cursorVisible turns on, which a read-only input never does itself.

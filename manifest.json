@@ -47,7 +47,6 @@
       "sourcesVersion": 0,
       "sourcesNotice": "",
       "setupDone": true,
-      "hintsDismissed": "[]",
       "factoryKeyFile": "",
       "ampKeyFile": "",
       "kiloKeyFile": "",
@@ -211,13 +210,6 @@
         "label": "Setup done",
         "defaultValue": true,
         "description": "Managed automatically. False on a fresh install, until its setup finishes, and after Settings → Advanced → Run setup again."
-      },
-      {
-        "key": "hintsDismissed",
-        "type": "string",
-        "label": "Dismissed hints",
-        "defaultValue": "[]",
-        "description": "Managed automatically. JSON list of the explanations already dismissed: accounts, runway, forecast, heatmap."
       },
       {
         "key": "factoryKeyFile",

@@ -6,7 +6,7 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "UsageLogic.js" as UsageLogic
 
-// ACCOUNTS: one row per account of the selected provider. Rows live in a ListModel keyed by account,
+// Accounts: one row per account of the selected provider. Rows live in a ListModel keyed by account,
 // kept in step with move()/insert()/remove(), so a row keeps its delegate across readings and a new
 // order slides rows to their places instead of rebuilding the list. What a row says about counting,
 // spending, its ring and "in use" comes from the provider's UsageLogic.accountState, the same the chip,
@@ -117,7 +117,7 @@ Column {
       id: sectionTitle
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      text: "ACCOUNTS"
+      text: "Accounts"
       foreground: root.foreground
       fontFamily: root.fontFamily
     }

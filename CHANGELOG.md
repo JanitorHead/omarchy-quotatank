@@ -4,6 +4,24 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+A quieter panel: fewer boxes, each fact once, and shorter text everywhere.
+
+### Changed
+
+- **Limits has fewer boxes.** Only what you can press keeps a border: provider tiles, account rows, and provider cards in Settings. Limits, runway, banked resets, balances and credits are separated by space, in the order they had.
+- **The views, the gear and refresh share one row.** The "Quotatank" title above them is gone.
+- **Each fact shows once.** An account's end date is on its row and under Coming up, not in the detail header too. Coming up puts the day in its own column and leaves the leftover to the limit; it hides when a limit's reset is its only date. The line repeating how fast the account drains is gone: every limit already gives its pace.
+- **Shorter text.** `65% left over · use 27%/day` instead of `65% left over at reset · use 27%/day to spend it`. Banked resets read `1 usable now · Fable weekly · expires 10 Dec`. omp's warnings say what to do: `Work has ended: remove it in omp.`
+- **Working is silent.** Settings names a provider's plan without `Connected`, and the last cost scan names a source without `Included`; only a problem gets words.
+- **Costs is calmer.** The tabs read Models, Projects and Agents; a model notes its price only when it is custom or missing; **Show all** ends a provider's isolation. What live omp requests added since the last scan is in the total's tooltip, where a line used to come and go.
+- **Settings has fewer explanations and one row per provider under More providers.** What you need while typing a key shows under the key, not in the list.
+
+### Removed
+
+- **First-time hints.** The one-line explanations with **Got it**, and their `hintsDismissed` setting.
+
 ## 3.3.3
 
 Quotatank 3.3.3 reads an ended OpenCode Go subscription as ended, and its Sign in reaches the OpenCode account.

@@ -9,7 +9,9 @@ import "UsageLogic.js" as UsageLogic
 // One quota window: label, used or remaining figure, the meter of Display → Meter style, reset line and
 // where this pace takes the limit. Severity and reset text are computed by the panel, which owns
 // thresholds and the clock. Every style shares this frame; only the meter between header and footer changes.
-Ui.BorderSurface {
+// It sits on the panel without a box: a box in Quotatank is something to press. At a threshold the figure,
+// the meter and the verdict turn urgent.
+Item {
   id: root
 
   property var window: null
@@ -21,7 +23,6 @@ Ui.BorderSurface {
   property color providerColor: foreground
   property color dim: Qt.darker(foreground, 1.55)
   property string fontFamily: Style.font.family
-  property real cardRadius: 0
   property real nowSeconds: 0
   // The account the window belongs to (its subscription end bounds the leftover).
   property var account: null
@@ -54,8 +55,6 @@ Ui.BorderSurface {
   readonly property bool figureLive: root.liveFigure && root.known && !!root.forecast
   // The live figure in hundredths, so the whole part and the decimals never disagree.
   readonly property int liveHundredths: Math.floor(Math.max(0, root.liveShown) * 100 + 1e-6)
-  // The meter draws a forecast (the Limits forecast hint follows this).
-  readonly property bool forecastShown: model.forecastShown
   readonly property var verdict: UsageLogic.forecastText(root.forecast, root.quotaMode, root.clock, model.leftover)
   readonly property var shown: model.shown
   readonly property bool known: model.known
@@ -92,15 +91,7 @@ Ui.BorderSurface {
     return Qt.formatDateTime(new Date(seconds * 1000), UsageLogic.clockPattern(seconds, root.nowSeconds, root.clockFormat))
   }
 
-  implicitHeight: limitContent.implicitHeight + contentTopInset + contentBottomInset
-  color: severity === "critical"
-    ? alpha(root.urgent, 0.09)
-    : Style.normalFillFor(root.foreground, Commons.Color.accent, root.urgent)
-  borderSpec: stressed
-    ? Border.flat(alpha(root.urgent, severity === "critical" ? 0.45 : 0.28), Style.spacing.hairline)
-    : Border.controlSpec("normal", root.foreground, Commons.Color.accent, root.urgent)
-  padding: Style.spacing.xxl
-  radius: root.cardRadius
+  implicitHeight: limitContent.implicitHeight
 
   Accessible.role: Accessible.StaticText
   Accessible.name: (root.window ? String(root.window.label || "Usage limit") : "")
@@ -109,12 +100,7 @@ Ui.BorderSurface {
 
   Column {
     id: limitContent
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.top: parent.top
-    anchors.leftMargin: root.contentLeftInset
-    anchors.rightMargin: root.contentRightInset
-    anchors.topMargin: root.contentTopInset
+    width: parent.width
     spacing: Style.spacing.md
 
     // Label left, the figure right: the same for every meter style.
@@ -225,7 +211,7 @@ Ui.BorderSurface {
       }
     }
 
-    // Reset line left, the verdict right; when both do not fit on one line the verdict moves under it.
+    // Reset line left, the verdict right; when both do not fit on one line the verdict starts the next one.
     Item {
       id: footer
       readonly property bool stacked: verdictText.visible && resetText.text !== ""
@@ -253,7 +239,7 @@ Ui.BorderSurface {
         id: verdictText
         objectName: "limitVerdict"
         visible: text !== ""
-        x: footer.width - width
+        x: footer.stacked ? 0 : footer.width - width
         y: footer.stacked ? resetText.implicitHeight + Style.spacing.xxs : Math.round((footer.height - height) / 2)
         width: Math.min(implicitWidth, footer.width)
         // Usage the provider does not report has no pace either; say so rather than suggest zero.
@@ -262,8 +248,7 @@ Ui.BorderSurface {
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         font.weight: root.verdict.urgent ? Font.DemiBold : Font.Normal
-        horizontalAlignment: Text.AlignRight
-        elide: Text.ElideLeft
+        elide: Text.ElideRight
 
         HoverHandler {
           id: verdictHover
@@ -293,11 +278,11 @@ Ui.BorderSurface {
   Ui.BorderSurface {
     id: scrubChip
     objectName: "limitScrubReadout"
-    readonly property real anchorX: meterView.x + limitContent.x + root.scrubX
+    readonly property real anchorX: meterView.x + root.scrubX
     visible: root.scrubText !== ""
     z: 2
     x: Math.round(Math.max(0, Math.min(root.width - width, anchorX - width / 2)))
-    y: Math.round(limitContent.y + meterView.y - height - Style.spacing.md - Style.space(4))
+    y: Math.round(meterView.y - height - Style.spacing.md - Style.space(4))
     implicitWidth: scrubLabel.implicitWidth + contentLeftInset + contentRightInset
     implicitHeight: scrubLabel.implicitHeight + contentTopInset + contentBottomInset
     width: implicitWidth

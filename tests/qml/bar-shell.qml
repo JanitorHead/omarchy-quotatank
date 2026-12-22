@@ -76,6 +76,13 @@ ShellRoot {
     return item
   }
 
+  // The day Coming up gives the subscription's end, "" while it does not list one.
+  function listedEnd() {
+    var items = namedChildren(panelRoot(), "comingUpItem-", [])
+    for (var i = 0; i < items.length; i++) if (items[i].text === "Subscription ends") return items[i].day
+    return ""
+  }
+
   function namedChildren(item, prefix, out) {
     if (!item) return out
     if (String(item.objectName).indexOf(prefix) === 0) out.push(item)
@@ -295,7 +302,7 @@ ShellRoot {
       check(namedChild(card, "hoverCardStatus-1").text.indexOf("used up · back ") === 0, "used-up account says when it is back")
       check(namedChild(card, "hoverCardRead").text.indexOf("Read at ") === 0, "footer says when the reading was taken")
       check(namedChildren(card, "hoverCardRow-", []).length === 2, "one row per account")
-      check(namedChild(card, "hoverCardMore").text === "Click for details", "nothing more to list")
+      check(namedChild(card, "hoverCardMore").text === "", "nothing more to list")
       var firstRow = namedChild(card, "hoverCardRow-0")
       var data = provider([account("main", "Work", 65, { active: true }), account("personal", "Personal", 100,
         { windows: [win("session", "5-hour limit", 100, 3600, 18000)] })], { accountSwitch: { mode: "auto", threshold: 95 } })
@@ -307,7 +314,7 @@ ShellRoot {
         { pool: { source: "omp", windows: [] } })
       card.model = logic.hover(crowd, logic.state(crowd, Object.assign({ modes: "{}", nowSeconds: now }, thresholds)), { nowSeconds: now })
       check(namedChildren(card, "hoverCardRow-", []).length === 6, "the card lists six accounts at most")
-      check(namedChild(card, "hoverCardMore").text === "+3 more · Click for details", "and says how many more: " + namedChild(card, "hoverCardMore").text)
+      check(namedChild(card, "hoverCardMore").text === "+3 more", "and says how many more: " + namedChild(card, "hoverCardMore").text)
       // One at a time with the account in use ended, the card says to switch.
       var notice = namedChild(card, "hoverCardNotice")
       check(!notice.visible, "no notice while the account in use is live")
@@ -554,17 +561,14 @@ ShellRoot {
       return true
     },
     function () {
-      // The detail reads like the row: "ends D Mon", with the year only when it is not this year. It must be on the panel.
+      // The panel lists the end date under Coming up: "D Mon", with the year only when it is not this year.
       var year = new Date().getFullYear()
       var endsOn = JSON.parse(widget.settings.subscriptionEnds).claude.personal.split("-").map(Number)
       var endDate = new Date(endsOn[0], endsOn[1] - 1, endsOn[2])
       var expected = endDate.getDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][endDate.getMonth()]
         + (endDate.getFullYear() === year ? "" : " " + endDate.getFullYear())
-      var meta = namedChild(panelRoot(), "accountDetailMeta")
-      var text = meta ? String(meta.text) : ""
-      if (text.indexOf(" · ends " + expected) < 0 && waited < 150) return false
-      var tail = text.slice(text.indexOf(" · ends ") + 8)
-      check(tail === expected || tail.indexOf(expected + " ") === 0, "the detail says when the account ends: " + text)
+      if (listedEnd() !== expected && waited < 150) return false
+      check(listedEnd() === expected, "the detail says when the account ends: " + listedEnd())
       var later = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 400)
       var laterOn = [later.getFullYear(), String(later.getMonth() + 1).padStart(2, "0"), String(later.getDate()).padStart(2, "0")].join("-")
       widget.settings = Object.assign({}, widget.settings, { subscriptionEnds: JSON.stringify({ claude: { personal: laterOn } }) })
@@ -576,10 +580,8 @@ ShellRoot {
       var target = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 400)
       var label = target.getDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][target.getMonth()]
         + " " + target.getFullYear()
-      var meta = namedChild(panelRoot(), "accountDetailMeta")
-      var text = meta ? String(meta.text) : ""
-      if (text.indexOf(" · ends " + label) < 0 && waited < 150) return false
-      check(text.indexOf(" · ends " + label) >= 0, "the detail shows the year for an end date 400 days away: " + text)
+      if (listedEnd() !== label && waited < 150) return false
+      check(listedEnd() === label, "the detail shows the year for an end date 400 days away: " + listedEnd())
       widget.close()
       widget.settings = Object.assign({}, widget.settings, { sources: JSON.stringify([{ id: "p-1a2b3c4d", kind: "proxy",
         url: "https://proxy.test/prefix", keyFile: "/private/proxy key", on: true }]) })
@@ -764,7 +766,7 @@ ShellRoot {
       return true
     },
     function () {
-      // The open panel: OMP ROUTING sits under the account rows and above the limits.
+      // The open panel: omp's routing sits under the account rows and above the limits.
       var top = panelRoot()
       var block = namedChild(top, "ompRouting")
       var rows = namedChild(top, "accountList")
@@ -774,14 +776,14 @@ ShellRoot {
           || !rows || !limits) {
         if (widget.usageBackend.payload !== ompIdlePayload) widget.usageBackend.payload = ompIdlePayload
         if (!widget.opened) widget.showLimits()
-        return waited < 150 ? false : check(false, "Claude's open panel shows OMP ROUTING: " + (block
+        return waited < 150 ? false : check(false, "Claude's open panel shows omp's routing: " + (block
           ? "visible " + block.visible + ", routing " + JSON.stringify(block.routing) + ", section " + block.parent.visible
             + ", view " + widget.viewMode + ", provider " + (widget.provider ? widget.provider.id : "none")
             + ", opened " + widget.opened + ", omp's payload " + (widget.usageBackend.payload === ompIdlePayload)
           : "no block"))
       }
       var blockTop = block.mapToItem(null, 0, 0).y
-      check(blockTop >= rows.mapToItem(null, 0, rows.height).y, "OMP ROUTING sits under the account rows")
+      check(blockTop >= rows.mapToItem(null, 0, rows.height).y, "omp's routing sits under the account rows")
       check(blockTop + block.height <= limits.mapToItem(null, 0, 0).y, "and above the limits")
       widget.close()
       widget.settings = Object.assign({}, widget.settings, { barChipValues: '{"claude":"pool"}', barAccountMode: "dots" })

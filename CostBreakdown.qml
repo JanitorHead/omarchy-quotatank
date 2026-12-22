@@ -17,7 +17,7 @@ Column {
   property string metric: "cost"
   property string mode: "model"
   property bool expanded: false
-  property var modes: [{ value: "model", label: "Model" }]
+  property var modes: [{ value: "model", label: "Models" }]
   // Provider id -> chart colour, so a model's bar matches its provider in the chart.
   property var colors: ({})
   property real valueWidth: Style.space(64)
@@ -123,24 +123,21 @@ Column {
 
   Item {
     width: parent.width
-    implicitHeight: Math.max(title.implicitHeight, dimensions.implicitHeight)
+    implicitHeight: dimensions.visible ? dimensions.implicitHeight : title.implicitHeight
 
     Ui.PanelSectionHeader {
       id: title
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
-      text: "BREAKDOWN"
+      visible: !dimensions.visible
+      text: "Models"
       foreground: root.foreground
       fontFamily: root.fontFamily
     }
 
-    // Same light segmented control as the period switch above, with its sliding indicator.
+    // The section's header when there is a choice: the same tabs as the period switch above.
     UsageTabs {
       id: dimensions
       objectName: "costBreakdownMode"
       visible: root.modes.length > 1
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
       options: root.modes
       value: root.mode
       foreground: root.foreground

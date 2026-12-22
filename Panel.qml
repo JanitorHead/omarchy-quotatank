@@ -451,23 +451,6 @@ Ui.Panel {
     settingsReturnView = "limits"
     viewMode = "settings"
   }
-  function hintShown(hintId) { return UsageLogic.hintShown(settings, hintId) }
-  function dismissHint(hintId) { saveSettings({ hintsDismissed: UsageLogic.hintsDismissing(settings, hintId) }) }
-  // Limits explains one part at a time, top to bottom: the next shows once the one above is dismissed.
-  readonly property string limitsHint: {
-    if (viewMode !== "limits") return ""
-    var parts = [["accounts", accountOverview], ["forecast", forecastVisible], ["runway", runwayVisible]]
-    for (var i = 0; i < parts.length; i++) if (parts[i][1] && hintShown(parts[i][0])) return parts[i][0]
-    return ""
-  }
-  // Any limit card of the detail draws forecast dashes.
-  readonly property bool forecastVisible: {
-    for (var i = 0; i < limitCards.count; i++) {
-      var card = limitCards.itemAt(i)
-      if (card && card.forecastShown) return true
-    }
-    return false
-  }
 
   function headlineFor(reading) {
     var empty = { text: "", urgent: false }
@@ -795,16 +778,17 @@ Ui.Panel {
     var relative = durationUntil(window.resetsAt)
     var absolute = clockText(window.resetsAt)
     if (relative === "") return ""
+    // The reset passed and the next reading is still to come.
+    if (Number(window.resetsAt) * 1000 <= nowMs) return "Reset " + absolute
     return "Resets in " + relative + (absolute !== "" ? " · " + absolute : "")
   }
 
-  // The plan, then when a single account's subscription ends (with several accounts each row says it).
-  function heroMeta(provider) {
-    var parts = provider && provider.plan ? [String(provider.plan)] : []
-    var accounts = provider ? UsageLogic.listOrEmpty(provider.accounts) : []
-    var ends = accounts.length === 1 ? UsageLogic.subscriptionEndLabel(accounts[0].subscription, nowSeconds) : ""
-    if (ends !== "") parts.push("ends " + ends)
-    return parts.join(" · ")
+  // Over the headline: the plan, which with several accounts each row names instead, and the provider when no
+  // tile does.
+  readonly property string providerContext: {
+    if (!provider || viewMode === "costs") return ""
+    var plan = accountOverview ? "" : String(provider.plan || "")
+    return providers.length === 1 ? provider.name + (plan !== "" ? " · " + plan : "") : plan
   }
 
   function accountTooltip(provider) {
@@ -856,7 +840,7 @@ Ui.Panel {
   function creditsPrimary(credits, showResets) {
     if (!credits) return ""
     if (credits.remaining !== null && credits.remaining !== undefined)
-      return UsageLogic.formatMoney(credits.remaining, credits.currency) + " remaining"
+      return UsageLogic.formatMoney(credits.remaining, credits.currency) + " left"
     if (credits.unlimited) return "Unlimited"
     if (credits.used !== null && credits.used !== undefined)
       return UsageLogic.formatMoney(credits.used, credits.currency) + " used"
@@ -899,9 +883,6 @@ Ui.Panel {
   // the chips fade by the same rule on the same clock.
   readonly property bool usageStale: UsageLogic.readingStale(nowMs, backend.lastSuccessAt, backend.refreshIntervalSec,
     backend.fetchError !== "", null)
-  // Share of the time left until the next reading: 1 just after one, 0 when the next is due.
-  readonly property real readingDrain: backend.nextRefreshAt <= 0 || backend.loading ? 0
-    : clamp((backend.nextRefreshAt - nowMs) / (backend.refreshIntervalSec * 1000), 0, 1)
 
   // The read state lives here, in a line that is always there, so starting or finishing a read moves nothing.
   function footerLeft() {
@@ -1791,27 +1772,32 @@ Ui.Panel {
             width: parent.width
             spacing: Style.spacing.md
 
+            // One row: the views on the left, what applies to the open one on the right.
             Item {
               width: parent.width
-              implicitHeight: Math.max(panelTitle.implicitHeight, headerActions.implicitHeight)
+              implicitHeight: navigation.implicitHeight
 
-              PlainText {
-                id: panelTitle
-                anchors.left: parent.left
-                anchors.right: headerActions.left
-                anchors.rightMargin: Style.spacing.md
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Quotatank"
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.title
-                font.bold: true
-                elide: Text.ElideRight
+              UsageNavigation {
+                id: navigation
+                width: parent.width
+                trailingWidth: headerActions.width + Style.spacing.md
+                viewMode: root.viewMode
+                viewOptions: root.viewOptions
+                providerOptions: root.providerOptions
+                providerId: root.selectedProviderId
+                foreground: root.foreground
+                urgent: root.urgent
+                fontFamily: root.fontFamily
+                cardRadius: root.usageCardRadius
+                motion: root.motion
+                onViewRequested: function(value) { root.viewMode = value }
+                onProviderRequested: function(value) { root.selectProviderId(value) }
               }
 
               Row {
                 id: headerActions
                 anchors.right: parent.right
+                y: Math.round((navigation.tabsHeight - height) / 2)
                 spacing: Style.spacing.xs
 
                 Ui.PanelActionButton {
@@ -1836,33 +1822,13 @@ Ui.Panel {
               }
             }
 
-            UsageNavigation {
-              id: navigation
-              width: parent.width
-              viewMode: root.viewMode
-              viewOptions: root.viewOptions
-              providerOptions: root.providerOptions
-              providerId: root.selectedProviderId
-              foreground: root.foreground
-              urgent: root.urgent
-              fontFamily: root.fontFamily
-              cardRadius: root.usageCardRadius
-              motion: root.motion
-              onViewRequested: function(value) { root.viewMode = value }
-              onProviderRequested: function(value) { root.selectProviderId(value) }
-            }
-
             // Context only: a line that came and went with each read moved the whole panel. The footer says
             // when a read is running.
             PlainText {
+              id: contextText
               width: parent.width
-              text: {
-                if (root.viewMode === "costs") return ""
-                var context = root.accountOverview ? "" : root.heroMeta(root.provider)
-                if (root.providers.length === 1 && root.provider)
-                  context = root.provider.name + (context ? " · " + context : "")
-                return context
-              }
+              topPadding: Style.spacing.md
+              text: root.providerContext
               visible: text !== ""
               color: root.dim
               font.family: root.fontFamily
@@ -1874,6 +1840,7 @@ Ui.Panel {
               id: headlineText
               objectName: "limitsHeadline"
               width: parent.width
+              topPadding: contextText.visible ? 0 : Style.spacing.md
               visible: root.viewMode === "limits" && root.headline.text !== ""
               text: root.headline.text
               color: root.headline.urgent ? root.urgent : root.foreground
@@ -1947,16 +1914,6 @@ Ui.Panel {
             visible: root.viewMode === "limits" && root.accountOverview
             width: parent.width
             spacing: Style.spacing.lg
-
-            HintLine {
-              objectName: "hint-accounts"
-              width: parent.width
-              hintId: "accounts"
-              shown: root.limitsHint === "accounts"
-              foreground: root.foreground
-              fontFamily: root.fontFamily
-              onDismissed: function(hintId) { root.dismissHint(hintId) }
-            }
 
             AccountList {
               id: accountListView
@@ -2038,7 +1995,7 @@ Ui.Panel {
             objectName: "accountDetail"
             visible: root.viewMode === "limits" && !!root.detail
             width: parent.width
-            spacing: Style.spacing.xxl
+            spacing: Style.spacing.huge
 
             ParallelAnimation {
               id: detailSwapAnimation
@@ -2096,15 +2053,12 @@ Ui.Panel {
                     var parts = []
                     var plan = account.plan || account.planType ? UsageLogic.accountPlanLabel(account) : ""
                     if (plan !== "" && plan !== detailName.text) parts.push(plan)
-                    if (root.providerState && root.providerState.inUse[root.selectedAccountIndex] === true) parts.push("in use")
                     var kind = UsageLogic.accountSourceKind(account)
                     if (kind === "omp") parts.push("from omp")
                     else if (kind === "computer") parts.push("on " + String(account.computer.name || ""))
                     else if (kind === "proxy") parts.push("through " + String(account.proxy.name || "CLIProxyAPI"))
                     else if (account.standIn && account.standIn.name)
                       parts.push((UsageLogic.readingProxy(account) ? "read through " : "read on ") + String(account.standIn.name))
-                    if (account.subscription && account.subscription.endsOn)
-                      parts.push("ends " + UsageLogic.subscriptionEndText(account.subscription.endsOn, root.nowSeconds))
                     return parts.length > 0 ? " · " + parts.join(" · ") : ""
                   }
                   color: root.dim
@@ -2209,7 +2163,7 @@ Ui.Panel {
                 if (!root.accountOverview) return ""
                 if (reading.status === "disabled") return "This account is paused in CLIProxyAPI."
                 if (reading.status !== "ok") return "Quota unavailable"
-                if (UsageLogic.listOrEmpty(reading.windows).length === 0 && UsageLogic.spendable(reading) === null)
+                if (!UsageLogic.subscriptionEnded(reading) && UsageLogic.listOrEmpty(reading.windows).length === 0 && UsageLogic.spendable(reading) === null)
                   return "No subscription limits reported."
                 return ""
               }
@@ -2236,17 +2190,8 @@ Ui.Panel {
               objectName: "limitsSection"
               visible: !!root.detail && root.detail.status === "ok" && limitCardModel.count > 0
               width: parent.width
-              spacing: Style.spacing.lg
-
-              HintLine {
-                objectName: "hint-forecast"
-                width: parent.width
-                hintId: "forecast"
-                shown: root.limitsHint === "forecast"
-                foreground: root.foreground
-                fontFamily: root.fontFamily
-                onDismissed: function(hintId) { root.dismissHint(hintId) }
-              }
+              // Space separates the limits: three times what separates the lines of one.
+              spacing: Style.spacing.huge
 
               Repeater {
                 id: limitCards
@@ -2268,7 +2213,6 @@ Ui.Panel {
                   providerColor: root.providerColors ? UsageLogic.providerAccent(String(root.provider ? root.provider.id : ""), root.foreground) : root.foreground
                   dim: root.dim
                   fontFamily: root.fontFamily
-                  cardRadius: root.usageCardRadius
                   nowSeconds: root.nowSeconds
                   clockFormat: root.tickTimeFormat
                   spending: root.detailSpending
@@ -2292,7 +2236,6 @@ Ui.Panel {
                 providerColor: root.providerColors ? UsageLogic.providerAccent(String(root.provider ? root.provider.id : ""), root.foreground) : root.foreground
                 dim: root.dim
                 fontFamily: root.fontFamily
-                cardRadius: root.usageCardRadius
                 nowSeconds: root.nowSeconds
                 clockFormat: root.tickTimeFormat
                 spending: root.detailSpending
@@ -2316,16 +2259,6 @@ Ui.Panel {
               }
             }
 
-            HintLine {
-              objectName: "hint-runway"
-              width: parent.width
-              hintId: "runway"
-              shown: root.limitsHint === "runway"
-              foreground: root.foreground
-              fontFamily: root.fontFamily
-              onDismissed: function(hintId) { root.dismissHint(hintId) }
-            }
-
             RunwayCard {
               id: runwayCard
               objectName: "runwayCard"
@@ -2340,13 +2273,12 @@ Ui.Panel {
               foreground: root.foreground
               urgent: root.urgent
               fontFamily: root.fontFamily
-              cardRadius: root.usageCardRadius
               motion: root.motion
             }
 
             // The detail's banked resets when no account row carries them: what is left, when the next one
             // expires, and the button that opens the confirmation.
-            Ui.BorderSurface {
+            Item {
               id: resetCard
               objectName: "bankedResetCard"
               readonly property var reading: root.detail
@@ -2356,68 +2288,52 @@ Ui.Panel {
               visible: !!reading && !(root.accountOverview && UsageLogic.readingProxy(reading))
                 && UsageLogic.accountResetShown(reading) && UsageLogic.accountResetCount(reading) > 0
               width: parent.width
-              implicitHeight: resetCardContent.implicitHeight + contentTopInset + contentBottomInset
-              color: Style.normalFillFor(root.foreground, Commons.Color.accent, root.urgent)
-              borderSpec: Border.controlSpec("normal", root.foreground, Commons.Color.accent, root.urgent)
-              padding: Style.spacing.xxl
-              radius: root.usageCardRadius
+              implicitHeight: Math.max(resetCardText.implicitHeight, resetApply.visible ? resetApply.implicitHeight : 0)
 
-              Item {
-                id: resetCardContent
+              Column {
+                id: resetCardText
                 anchors.left: parent.left
+                anchors.right: resetApply.visible ? resetApply.left : parent.right
+                anchors.rightMargin: resetApply.visible ? Style.spacing.lg : 0
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.spacing.xs
+
+                PlainText {
+                  objectName: "bankedResetLabel"
+                  width: parent.width
+                  text: UsageLogic.accountResetLabel(resetCard.reading)
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                  font.bold: true
+                  elide: Text.ElideRight
+                }
+
+                PlainText {
+                  objectName: "bankedResetDetail"
+                  visible: text !== ""
+                  width: parent.width
+                  text: root.bankedResetDetail(resetCard.reading)
+                  color: root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  wrapMode: Text.WordWrap
+                }
+              }
+
+              Ui.Button {
+                id: resetApply
+                objectName: "bankedResetApply"
+                visible: resetCard.actionable
                 anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.leftMargin: resetCard.contentLeftInset
-                anchors.rightMargin: resetCard.contentRightInset
-                anchors.topMargin: resetCard.contentTopInset
-                implicitHeight: Math.max(resetCardText.implicitHeight, resetApply.visible ? resetApply.implicitHeight : 0)
-
-                Column {
-                  id: resetCardText
-                  anchors.left: parent.left
-                  anchors.right: resetApply.visible ? resetApply.left : parent.right
-                  anchors.rightMargin: resetApply.visible ? Style.spacing.lg : 0
-                  anchors.verticalCenter: parent.verticalCenter
-                  spacing: Style.spacing.xs
-
-                  PlainText {
-                    objectName: "bankedResetLabel"
-                    width: parent.width
-                    text: UsageLogic.accountResetLabel(resetCard.reading)
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
-                    font.bold: true
-                    elide: Text.ElideRight
-                  }
-
-                  PlainText {
-                    objectName: "bankedResetDetail"
-                    visible: text !== ""
-                    width: parent.width
-                    text: root.bankedResetDetail(resetCard.reading)
-                    color: root.dim
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
-                    wrapMode: Text.WordWrap
-                  }
-                }
-
-                Ui.Button {
-                  id: resetApply
-                  objectName: "bankedResetApply"
-                  visible: resetCard.actionable
-                  anchors.right: parent.right
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: "Apply…"
-                  bordered: true
-                  focusable: true
-                  enabled: !resetBackend.active && !resetBackend.busy
-                  foreground: root.foreground
-                  fontFamily: root.fontFamily
-                  tooltipText: "Review the reset before it is spent"
-                  onClicked: root.resetDetail()
-                }
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Apply…"
+                bordered: true
+                focusable: true
+                enabled: !resetBackend.active && !resetBackend.busy
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: root.resetDetail()
               }
             }
 
@@ -2461,8 +2377,6 @@ Ui.Panel {
             clockFormat: root.tickTimeFormat
             motion: root.motion
             ompActivity: root.ompActivity
-            heatmapHintShown: root.hintShown("heatmap")
-            onHintDismissed: function(hintId) { root.dismissHint(hintId) }
             onPeriodRequested: function(days) { costBackend.selectPeriod(days) }
             onMenuClosed: Qt.callLater(function() {
               if (root.opened && !root.configuring && !resetBackend.active)
@@ -2494,18 +2408,9 @@ Ui.Panel {
             }
           }
 
-          // The rule above the footer drains, in accent, until the next reading is due.
           Ui.PanelSeparator {
             visible: !root.configuring
             foreground: root.foreground
-
-            Rectangle {
-              objectName: "readingDrain"
-              visible: root.viewMode === "limits" && root.readingDrain > 0 && !root.usageStale
-              height: parent.height
-              width: Math.round(parent.width * root.readingDrain)
-              color: Commons.Color.accent
-            }
           }
 
           Item {
@@ -2555,7 +2460,7 @@ Ui.Panel {
 
   // Money a provider can still spend (OpenRouter, DeepSeek): the amount large, its share as a meter,
   // where it comes from, recent spend, and how long it lasts at this week's rate.
-  component BalanceCard: Ui.BorderSurface {
+  component BalanceCard: Item {
     id: moneyCard
     property var provider: null
     readonly property var credits: provider ? provider.credits : null
@@ -2595,22 +2500,11 @@ Ui.Panel {
     }
 
     objectName: "moneyCard"
-    implicitHeight: moneyContent.implicitHeight + contentTopInset + contentBottomInset
-    color: level === "critical" ? root.alpha(root.urgent, 0.09) : Style.normalFillFor(root.foreground, Commons.Color.accent, root.urgent)
-    borderSpec: stressed
-      ? Border.flat(root.alpha(root.urgent, level === "critical" ? 0.45 : 0.28), Style.spacing.hairline)
-      : Border.controlSpec("normal", root.foreground, Commons.Color.accent, root.urgent)
-    padding: Style.spacing.xxl
-    radius: root.usageCardRadius
+    implicitHeight: moneyContent.implicitHeight
 
     Column {
       id: moneyContent
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.leftMargin: moneyCard.contentLeftInset
-      anchors.rightMargin: moneyCard.contentRightInset
-      anchors.topMargin: moneyCard.contentTopInset
+      width: parent.width
       spacing: Style.spacing.md
 
       Item {
@@ -2686,7 +2580,7 @@ Ui.Panel {
       PlainText {
         visible: text !== ""
         width: parent.width
-        text: (moneyCard.stressed ? moneyCard.money(moneyCard.amount) + " left, at or below your "
+        text: (moneyCard.stressed ? "Reached your "
             + moneyCard.money(moneyCard.level === "critical" ? root.creditCriticalUsd : root.creditWarningUsd) + " alert"
             + (moneyCard.runway !== "" ? " · " : "") : "")
           + (moneyCard.runway !== "" ? (moneyCard.stressed ? "lasts " : "Lasts ") + moneyCard.runway + " at this week's rate" : "")
@@ -2698,7 +2592,7 @@ Ui.Panel {
     }
   }
 
-  component CreditsCard: Ui.BorderSurface {
+  component CreditsCard: Item {
     id: creditsCard
     property var credits: null
     property bool showResets: true
@@ -2707,20 +2601,11 @@ Ui.Panel {
       && credits.limit !== null && credits.limit !== undefined
       && Number(credits.limit) > 0
 
-    implicitHeight: creditsContent.implicitHeight + contentTopInset + contentBottomInset
-    color: Style.normalFillFor(root.foreground, Commons.Color.accent, root.urgent)
-    borderSpec: Border.controlSpec("normal", root.foreground, Commons.Color.accent, root.urgent)
-    padding: Style.spacing.xxl
-    radius: root.usageCardRadius
+    implicitHeight: creditsContent.implicitHeight
 
     Column {
       id: creditsContent
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.leftMargin: creditsCard.contentLeftInset
-      anchors.rightMargin: creditsCard.contentRightInset
-      anchors.topMargin: creditsCard.contentTopInset
+      width: parent.width
       spacing: Style.spacing.md
 
       PlainText {

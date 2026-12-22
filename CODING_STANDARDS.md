@@ -22,6 +22,14 @@ Any address that can come from the environment or settings and receives a token,
 
 Text or a control that appears and disappears with a read, a request or a timer keeps its place while it can come back, or lives in a line that is always there (the footer). Nothing below it moves when it changes.
 
+## The panel says it once, plainly
+
+- **A box can be pressed.** Provider tiles, account rows and provider cards have a border because you click or drag them; errors and notices have one because they interrupt. Limits, runway, resets and balances are separated by space and a heading, never a card.
+- **Each fact once.** The same date, plan or percentage is not repeated in a header, a row and a footer of one view. Put it where the reader decides with it. Another view, or a tooltip, may repeat it.
+- **The interface does not explain itself.** No line says what a control or a chart is for. A hint is there only when the reader would otherwise get it wrong (a unit, a side effect, which key wins), in one sentence.
+- **Working is silent.** A label, dot or badge marks an exception (`Sign-in expired`, `no price`), not the normal state (`Connected`, `Included`).
+- **Sentence case, few words.** Headings follow Omarchy's own section headers. A message says what happened and what to do, with no dash joining two sentences.
+
 ## One quantity, one figure
 
 Two places that show the same thing (an account's resets, a limit, a total, an end date) show the same figure, or each says what it counts ("usable now", "banked"). A change that adds or changes one of them rereads every other place that shows it.

@@ -5,8 +5,9 @@ import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
-// The OMP ROUTING block under the account rows: omp's next account and why, the share at which another account
-// takes over, and one warning. The lines are accountState(...).routing: one {text, tooltip} or null per line.
+
+// omp's routing under the account rows: its next account and why, the share at which another account takes
+// over, and one warning. The lines are accountState(...).routing: one {text, tooltip} or null per line.
 // Three slots keep the height still and fill from the top, so the warning sits under the next account when there
 // is no switch point. Each line is one line, elided, with its full text in a plain-text tooltip. Hidden when there
 // is nothing to say: no omp account, or a proxy pool.
@@ -33,15 +34,6 @@ Column {
 
   visible: !!(nextLine || switchLine || warningLine)
   spacing: Style.spacing.xs
-
-  PlainText {
-    objectName: "ompRoutingHeading"
-    width: root.width
-    text: "OMP ROUTING"
-    color: root.foreground
-    font.family: root.fontFamily
-    font.pixelSize: Style.font.caption
-  }
 
   Repeater {
     // Slot i shows entries[i]; a blank slot keeps its height.

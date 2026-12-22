@@ -261,7 +261,7 @@ Ui.BorderSurface {
         id: detailsLabel
         objectName: "hoverCardMore"
         anchors.right: parent.right
-        text: (root.moreCount > 0 ? "+" + root.moreCount + " more · " : "") + "Click for details"
+        text: root.moreCount > 0 ? "+" + root.moreCount + " more" : ""
         color: root.dim
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption

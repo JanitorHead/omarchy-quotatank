@@ -30,7 +30,7 @@ Controls.AbstractButton {
   }
 
   background: Rectangle {
-    radius: Style.space(4)
+    radius: Math.min(Style.cornerRadius, Style.space(4))
     color: root.hovered || root.visualFocus
       ? Style.hoverFillFor(root.foreground, Commons.Color.accent) : "transparent"
     border.width: root.visualFocus ? Style.spacing.hairline : 0

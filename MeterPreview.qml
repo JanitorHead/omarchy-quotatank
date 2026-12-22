@@ -91,47 +91,21 @@ Rectangle {
     width: root.width - 2 * root.pad
     spacing: Style.spacing.lg
 
-    // "PREVIEW" and what it shows on the left; the arrows and the style's place in the list on the right.
+    // What it shows on the left; the arrows and the style's place in the list on the right.
     Item {
       width: content.width
-      height: Math.max(badge.height, stepper.height)
+      height: stepper.height
 
-      Row {
+      PlainText {
         anchors.left: parent.left
         anchors.right: stepper.left
         anchors.rightMargin: Style.spacing.controlGap
         anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.spacing.md
-
-        Rectangle {
-          id: badge
-          anchors.verticalCenter: parent.verticalCenter
-          width: badgeText.implicitWidth + Style.space(12)
-          height: badgeText.implicitHeight + Style.space(4)
-          radius: height / 2
-          color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.18)
-
-          PlainText {
-            id: badgeText
-            anchors.centerIn: parent
-            text: "PREVIEW"
-            color: Commons.Color.accent
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-            font.bold: true
-            font.letterSpacing: Style.spaceReal(1.2)
-          }
-        }
-
-        PlainText {
-          anchors.verticalCenter: parent.verticalCenter
-          width: Math.max(0, parent.width - badge.width - parent.spacing)
-          text: "Sample account, spending now"
-          color: Qt.darker(root.foreground, 1.55)
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-        }
+        text: "Sample account"
+        color: Qt.darker(root.foreground, 1.55)
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
       }
 
       Row {
@@ -188,7 +162,6 @@ Rectangle {
         urgent: root.urgent
         providerColor: root.providerColor
         fontFamily: root.fontFamily
-        cardRadius: root.cardRadius
         nowSeconds: root.nowSeconds
         motion: root.motion
         spending: true
@@ -208,7 +181,6 @@ Rectangle {
       urgent: root.urgent
       providerColor: root.providerColor
       fontFamily: root.fontFamily
-      cardRadius: root.cardRadius
       nowSeconds: root.nowSeconds
       motion: root.motion
       spending: true

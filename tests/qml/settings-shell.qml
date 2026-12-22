@@ -156,10 +156,10 @@ ShellRoot {
       check(text("ompStatusText") === "omp found · its accounts are not read", "a switched-off reader still says omp is here")
       host({ ompLocal: true })
       form.usagePayload = payload({ local: "missing", accounts: 0 })
-      check(!shown("ompLocal").visible && text("ompLocalHint").indexOf("Install omp") === 0, "without omp the switch gives way to what to do")
+      check(!shown("ompSource").visible, "without omp there is nothing to choose")
       form.usagePayload = payload({ local: "unused", installed: true, message: "omp is installed but not set up on this computer." })
       check(text("ompStatusText") === "omp is installed but not signed in to anything yet", "omp without its own state: " + text("ompStatusText"))
-      check(text("ompLocalHint").indexOf("Once you sign in to an account in omp") === 0, "and what changes that")
+      check(shown("ompLocal").visible && !shown("ompLocalHint").visible, "and the switch is back, without more words")
       form.usagePayload = payload({ local: "error", message: "omp usage did not finish in time." })
       check(Qt.colorEqual(shown("ompStatusText").color, form.urgent) && text("ompLocalHint") === "omp usage did not finish in time.",
         "a failing omp is in the alert colour, with the backend's reason")
@@ -184,7 +184,7 @@ ShellRoot {
       if (form.computerMachines.length === 0) return
       shown("computersSection").expanded = true
       edit("computerHostField", "-oProxyCommand=x", true)
-      check(form.newComputerHost === "" && text("computerAddTestBlocked").indexOf("Pick a computer above") === 0,
+      check(form.newComputerHost === "" && !shown("computerAddTestButton").enabled,
         "an option-like destination is refused: " + form.newComputerHost)
       check(JSON.stringify(form.freshMachines.map(function(machine) { return machine.name })) === '["devbox","buildbox"]',
         "each computer is offered once, without option-like names: " + JSON.stringify(form.freshMachines))
@@ -237,7 +237,7 @@ ShellRoot {
       check(text("costLocalOmpState") === "Not yet read", "omp's local sessions wait for the first scan")
       form.costSources = [{ id: "local-claude", name: "Local Claude", status: "ok" }, { id: "local-omp", name: "Local Oh My Pi", status: "ok" }]
       check(text("costLocalOmpState") === "Included", "omp's local sessions are counted with the providers above")
-      check(text("costSource-local-omp") === "omp sessions on this computer · Included", "the last scan names omp's sources")
+      check(text("costSource-local-omp") === "omp sessions on this computer", "the last scan names omp's sources")
       formPhase = 3
     } else if (formPhase === 3) {
       form.page = "bar"
@@ -272,7 +272,7 @@ ShellRoot {
       check(!shown("statusLine-codex").visible && !shown("statusLineSetting-codex").visible, "only Claude Code's card has it")
       form.usagePayload = payload(ompFound, [{ id: "claude", status: "ok", plan: "Claude Max", statusLine: { present: true,
         command: "python3 '" + hookPath + "'", added: true, extra: {}, reportedAt: null } }, { id: "codex", status: "ok" }])
-      check(text("statusLine-claudeText") === "In Claude Code's status line. Open Claude Code and send a message.",
+      check(text("statusLine-claudeText") === "Waiting for Claude Code: open it and send a message.",
         "once the hook is in, the card waits for a session: " + text("statusLine-claudeText"))
       check(!shown("statusLineSetting-claude").visible && !shown("statusLineHint-claude").visible, "nothing is left to paste")
 
@@ -321,8 +321,10 @@ ShellRoot {
       // Custom account names: an omp account takes a name saved per provider; Omarchy logins take none.
       edit("accountName-claude-1Field", "Personal", true)
       check(saved.accountNames === '{"claude":{"omp-0123456789ab":"Personal"}}', "Account names: the name is saved for that account: " + saved.accountNames)
-      check(shown("accountName-claude-1").label === "Name for Personal · omp", "Account names: the field names the account by its custom name: " + shown("accountName-claude-1").label)
-      check(shown("subscriptionEnd-claude-1").label === "Subscription ends for Personal · omp", "Account names: the other account rows use the custom name too")
+      check(shown("showAccount-claude-1").label === "Personal · omp", "Account names: the row names the account by its custom name: " + shown("showAccount-claude-1").label)
+      check(shown("accountName-claude-1").accessibleName === "Name for Personal · omp"
+        && shown("subscriptionEnd-claude-1").accessibleName === "Subscription ends for Personal · omp",
+        "Account names: its fields say whose they are to a screen reader")
       edit("accountName-claude-1Field", "", true)
       check(saved.accountNames === "{}", "Account names: clearing the name removes it: " + saved.accountNames)
       var omarchyName = find(form, "accountName-claude-0")
@@ -375,11 +377,9 @@ ShellRoot {
       shown("setupNext").clicked()
       check(finished === 1 && form.setupStep === 0 && saved.setupDone === true, "Done saves setupDone and lands on Limits")
       check(!shown("setupIntro").visible && !shown("setupFooter").visible, "setup chrome is gone afterwards")
-      saved.hintsDismissed = '["runway"]'
       form.page = "advanced"
       shown("runSetupAgain").clicked()
-      check(saved.setupDone === false && saved.hintsDismissed === "[]" && form.page === "sources" && form.setupStep === 1,
-        "Run setup again restarts setup and brings the hints back")
+      check(saved.setupDone === false && form.page === "sources" && form.setupStep === 1, "Run setup again restarts setup")
       shown("settingsCloseButton").clicked()
       check(finished === 2 && saved.setupDone === true, "closing setup skips the rest of it")
       form.page = "providers"

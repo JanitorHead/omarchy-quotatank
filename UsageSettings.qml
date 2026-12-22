@@ -92,7 +92,7 @@ Column {
     { id: "alerts", title: "Alerts", summary: alertsSummary() },
     { id: "display", title: "Display", summary: displaySummary() },
     { id: "costs", title: "Costs", summary: costsSummary() },
-    { id: "advanced", title: "Advanced", summary: "Refresh every " + Math.round(Number(value("refreshIntervalSec", 900)) / 60) + " min" }
+    { id: "advanced", title: "Advanced", summary: "Reads limits every " + Math.round(Number(value("refreshIntervalSec", 900)) / 60) + " min" }
   ]
   readonly property string pageTitle: {
     if (setupStep > 0) return "Setup · " + setupStep + " of " + setupPages.length
@@ -625,8 +625,6 @@ Column {
         onOpened: root.open(modelData.id)
       }
     }
-
-    Hint { topPadding: Style.spacing.lg; text: "Changes apply as you make them." }
   }
 
   // ---- Sources: this computer, then the entries of the `sources` setting.
@@ -638,13 +636,13 @@ Column {
 
     Column {
       objectName: "sourceThisComputer"
+      visible: root.ompLocalLine.text !== ""
       width: parent.width
       spacing: Style.spacing.xxs
       Label { text: "This computer"; font.bold: true }
       StatusLine { objectName: "sourceThisComputerOmp"; line: root.ompLocalLine }
-      Hint { text: "Its sign-ins, API keys and agent history. Providers lists what was found here." }
     }
-    Ui.PanelSeparator { width: parent.width; foreground: root.foreground }
+    Ui.PanelSeparator { visible: root.ompLocalLine.text !== ""; width: parent.width; foreground: root.foreground }
 
     SettingsSection {
       id: computersSection
@@ -656,10 +654,7 @@ Column {
       fontFamily: root.fontFamily
       onRevealRequested: function(item) { root.revealRequested(item) }
 
-      Hint {
-        text: "Read the sign-ins, limits and agent history of another computer you reach over SSH with a key, "
-          + "such as the desktop you work on from a laptop. Quotatank copies its readers to ~/.cache/quotatank there and changes nothing else."
-      }
+      Hint { text: "Read over SSH. Quotatank copies its readers to ~/.cache/quotatank there and changes nothing else." }
       Repeater {
         model: root.computerEntries
         delegate: Column {
@@ -692,14 +687,16 @@ Column {
             waitingText: "Connecting to " + computerRow.modelData.host + "…"
             lines: root.computerTested === computerRow.modelData.host ? root.computerTestResult.lines : []
             onRequested: root.testComputer(computerRow.modelData.host)
-          }
-          Ui.Button {
-            objectName: "computerRemove-" + computerRow.index
-            text: "Remove " + computerRow.modelData.host
-            foreground: root.urgent
-            fontFamily: root.fontFamily
-            focusable: true
-            onClicked: root.removeComputer(computerRow.modelData)
+            actions: Ui.Button {
+              objectName: "computerRemove-" + computerRow.index
+              text: "Remove"
+              foreground: root.urgent
+              fontFamily: root.fontFamily
+              fontSize: Style.font.bodySmall
+              focusable: true
+              Accessible.name: "Remove " + computerRow.modelData.host
+              onClicked: root.removeComputer(computerRow.modelData)
+            }
           }
           Ui.PanelSeparator { width: parent.width; foreground: root.foreground }
         }
@@ -712,10 +709,6 @@ Column {
         width: parent.width
         spacing: Style.spacing.sm
         Label { text: "Add a computer"; font.bold: true }
-        Hint {
-          text: "Pick a computer and the user your agents run as there, or enter an SSH destination. "
-            + "A test runs first: it connects, copies Quotatank's readers, and says what it finds."
-        }
         // One row per computer: its name, then a button per user ssh can connect as, lined up in one column.
         TextMetrics {
           id: machineNames
@@ -772,8 +765,7 @@ Column {
         TestBlock {
           objectName: "computerAddTest"
           ready: root.newComputerHost !== "" && root.computerHostProblem(root.newComputerHost) === ""
-          blockedReason: root.newComputerHost === "" ? "Pick a computer above, or enter its SSH destination, to test it."
-            : root.computerHostProblem(root.newComputerHost)
+          blockedReason: root.computerHostProblem(root.newComputerHost)
           running: root.computerTesting === root.newComputerHost && computerProbe.active
           waitingText: "Connecting to " + root.newComputerHost + " and copying Quotatank's readers…"
           lines: root.computerTested !== "" && root.computerTested === root.newComputerHost ? root.computerTestResult.lines : []
@@ -837,7 +829,7 @@ Column {
       }
       Hint {
         visible: root.computerEntries.some(function(entry) { return entry.on })
-        text: "Sign in and Install open a terminal on the main computer. Use switches Omarchy logins on this computer only."
+        text: "Sign in and Install open a terminal on it."
       }
     }
     Ui.PanelSeparator { width: parent.width; foreground: root.foreground }
@@ -852,10 +844,7 @@ Column {
       fontFamily: root.fontFamily
       onRevealRequested: function(item) { root.revealRequested(item) }
 
-      Hint {
-        text: "Reads the Codex, Kimi and Antigravity accounts a " + root.proxyName + " server holds, beside this "
-          + "computer's and the other computers'. An account this computer already read fine is not asked for again."
-      }
+      Hint { text: "Adds the Codex, Kimi and Antigravity accounts the server holds." }
       Ui.Button {
         objectName: "addProxy"
         visible: !root.proxyEntry && root.sourceEntries.length < UsageLogic.SOURCE_LIMIT
@@ -900,11 +889,9 @@ Column {
           label: "Management API key"
           settingKey: root.proxyEntry ? "proxyKey_" + root.proxyEntry.id : ""
           savedPath: root.proxyEntry ? root.proxyEntry.keyFile : ""
-          hint: "The key is saved privately on this device and lets the widget list the proxy's providers and accounts."
           onSaveKey: function(secret) { root.saveSourceKey(root.proxyEntry, "keyFile", settingKey, secret) }
           onRemoveKey: root.removeSourceKey(root.proxyEntry, "keyFile", settingKey)
         }
-        Hint { text: "CPA Usage Keeper tells which account served the latest request. Without it, every account still gets its own card." }
         TextRow {
           id: keeperUrlField
           objectName: "keeperUrl"
@@ -916,6 +903,7 @@ Column {
           }
           onApplied: function(text) { root.updateSource(root.proxyEntry, "keeperUrl", text) }
         }
+        Hint { text: "Optional: tells which account served the latest request." }
         KeyRow {
           id: keeperCredential
           objectName: "keeperPasswordRow"
@@ -945,7 +933,7 @@ Column {
       foreground: root.foreground
       fontFamily: root.fontFamily
       onRevealRequested: function(item) { root.revealRequested(item) }
-      Hint { text: "Costs from other computers running T3 Code (costs only). A server is saved once it has a name and a URL." }
+      Hint { text: "Adds their costs. A server is saved once it has a name and a URL." }
       Repeater {
         id: serverRepeater
         model: servers
@@ -1047,13 +1035,6 @@ Column {
     width: parent.width
     spacing: Style.spacing.lg
 
-    Hint {
-      objectName: "providersSourceHint"
-      text: "Limits come from the CLIs, apps, and IDEs you are signed in to, API keys saved here or set in the environment, "
-        + "and the other computers and proxy under Sources."
-    }
-    Ui.PanelSeparator { width: parent.width; foreground: root.foreground }
-
     // One click to monitor what is already set up here; Ignore stops suggesting it.
     Column {
       objectName: "foundProviders"
@@ -1061,7 +1042,7 @@ Column {
       width: parent.width
       spacing: Style.spacing.md
 
-      Label { text: "Found"; font.bold: true }
+      Label { text: "Found on this computer"; font.bold: true }
       Repeater {
         model: root.sections.found
         delegate: Row {
@@ -1105,7 +1086,6 @@ Column {
           }
         }
       }
-      Hint { text: "Set up on this computer but not monitored. Ignored providers stay under More providers." }
     }
 
     // Headings sit over the switches inside the cards, so they share the cards' inner edges.
@@ -1114,13 +1094,13 @@ Column {
       width: parent.width
       leftPadding: root.providerCardInset
       rightPadding: root.providerCardInset
-      Label { width: parent.width - parent.leftPadding - parent.rightPadding - monitorHeading.width - barHeading.width; text: "Monitored"; font.bold: true }
-      Label { id: monitorHeading; width: Style.space(82); text: "Monitor"; horizontalAlignment: Text.AlignHCenter }
-      Label { id: barHeading; visible: root.percentageDisplay; width: visible ? Style.space(82) : 0; text: "Menu bar"; horizontalAlignment: Text.AlignHCenter }
+      layoutDirection: Qt.RightToLeft
+      Hint { visible: root.percentageDisplay; width: Style.space(82); text: "Menu bar"; horizontalAlignment: Text.AlignHCenter }
+      Hint { width: Style.space(82); text: "Monitor"; horizontalAlignment: Text.AlignHCenter }
     }
     Hint {
       visible: root.providerRows.length === 0
-      text: "Nothing monitored is set up yet. Sign in to a provider's CLI or app, or turn one on below."
+      text: "Sign in to a provider's CLI or app, or turn one on below."
     }
 
     // Rows reorder by dragging their grip (or arrow keys on a focused grip). The order is the one
@@ -1259,7 +1239,7 @@ Column {
               topPadding: (providerHeader.band - nameLabel.implicitHeight) / 2
               spacing: Style.spacing.xxs
               Label { id: nameLabel; text: providerRow.name; font.bold: true }
-              // What the last refresh found: connected, or what is missing and how to fix it.
+              // What the last refresh found: its plan, or what is missing and how to fix it.
               Hint {
                 objectName: "status-" + providerRow.providerId
                 visible: text !== ""
@@ -1269,10 +1249,12 @@ Column {
                 elide: Text.ElideRight
               }
               SetupAction {
+                id: rowSetup
                 entry: providerRow.entry
                 reading: providerRow.reading
                 needsReading: true
               }
+              Hint { visible: rowSetup.pending; text: root.pendingSetupText }
             }
             Toggle {
               id: monitorSwitch
@@ -1382,8 +1364,8 @@ Column {
                 label: "Show limits as"
                 options: [
                   { value: "default", label: "Default (" + UsageLogic.quotaModeLabel(root.quotaMode) + ")" },
-                  { value: "Used", label: "Used (%)" },
-                  { value: "Remaining", label: "Left (%)" }
+                  { value: "Used", label: "Used" },
+                  { value: "Remaining", label: "Left" }
                 ]
                 value: UsageLogic.parseQuotaModes(root.value("providerQuotaModes", "{}"))[providerRow.providerId] || "default"
                 onChanged: function(next) { root.set("providerQuotaModes", UsageLogic.setQuotaMode(root.value("providerQuotaModes", "{}"), providerRow.providerId, next)) }
@@ -1391,7 +1373,7 @@ Column {
               SelectRow {
                 objectName: "barLimitTop-" + providerRow.providerId
                 visible: root.percentageDisplay && !providerRow.money
-                label: "Limit shown"
+                label: "Limit in the menu bar"
                 options: [
                   { value: "default", label: UsageLogic.inheritedBarLimitLabel("top", root.value("barWindow", "auto")) },
                   { value: "auto", label: "Most constrained" },
@@ -1405,7 +1387,7 @@ Column {
               SelectRow {
                 objectName: "barLimitBottom-" + providerRow.providerId
                 visible: root.percentageDisplay && !providerRow.money
-                label: "Second limit below"
+                label: "Second limit below it"
                 options: [
                   { value: "default", label: UsageLogic.inheritedBarLimitLabel("bottom", root.value("barWindowSecondary", "none")) },
                   { value: "none", label: "None" },
@@ -1441,7 +1423,7 @@ Column {
               }
               Hint {
                 visible: providerRow.accountCount >= 2
-                text: "Automatically: together while omp or a proxy spreads requests over the accounts, or when two of them spend within the same hour; otherwise one at a time."
+                text: "Automatically: together when omp or a proxy spreads requests, or when two accounts spend within the same hour."
               }
               // One group per account: its show switch (two or more accounts), its end date or the provider's
               // reported one, and its name. A hidden account keeps its sign-in or key; the last one shown stays.
@@ -1475,7 +1457,8 @@ Column {
                   TextRow {
                     width: accountGroup.width
                     objectName: "subscriptionEnd-" + providerRow.providerId + "-" + accountGroup.index
-                    label: "Subscription ends for " + accountGroup.label
+                    label: "Subscription ends"
+                    accessibleName: "Subscription ends for " + accountGroup.label
                     placeholder: "YYYY-MM-DD"
                     maximumLength: 10
                     source: UsageLogic.subscriptionEndOf(root.value("subscriptionEnds", "{}"), providerRow.providerId, accountGroup.accountId)
@@ -1495,8 +1478,8 @@ Column {
                   TextRow {
                     width: accountGroup.width
                     objectName: "accountName-" + providerRow.providerId + "-" + accountGroup.index
-                    label: "Name for " + accountGroup.label
-                    placeholder: "Name"
+                    label: "Name"
+                    accessibleName: "Name for " + accountGroup.label
                     maximumLength: UsageLogic.ACCOUNT_NAME_LIMIT
                     source: UsageLogic.accountNameOf(root.value("accountNames", "{}"), providerRow.providerId, accountGroup.accountId)
                     visible: UsageLogic.acceptsAccountName(accountGroup.modelData)
@@ -1509,19 +1492,13 @@ Column {
               }
               Hint {
                 visible: providerRow.accountCount >= 2
-                text: "A hidden account stays signed in and keeps its key. Limits, the menu bar and the notices leave it out; one account always stays shown."
+                text: "Hidden accounts stay signed in."
               }
-              Hint { text: "Default follows the choices under Menu bar and Display." }
             }
           }
         }
       }
     }
-    Hint {
-      visible: root.providerRows.length > 0
-      text: "Monitor reads a provider and shows it in Limits. Menu bar adds its chip to the bar. Customize overrides the defaults for one provider."
-    }
-
     // Monitored sign-ins that are not signed in: they appear on their own once they are, so they
     // stay folded away instead of lengthening the list above.
     SettingsSection {
@@ -1535,16 +1512,14 @@ Column {
       fontFamily: root.fontFamily
       onRevealRequested: function(item) { root.revealRequested(item) }
 
-      Hint { text: "Monitored, and shown in Limits as soon as you sign in. Turn off the ones you do not use." }
       Repeater {
         model: root.sections.waiting
         delegate: ProviderOption {
           id: waitingOption
-          readonly property var setup: UsageLogic.setupActionFor(waitingOption.modelData,
-            UsageLogic.readingFor(root.shownReadings, waitingOption.modelData.id), root.lastPayload, root.mainComputer)
-          hint: UsageLogic.providerStatus(waitingOption.modelData,
-            UsageLogic.readingFor(root.shownReadings, waitingOption.modelData.id), false, root.usageLoading,
-            setup.kind === "signin" || setup.kind === "install").text
+          readonly property var status: UsageLogic.providerStatus(waitingOption.modelData,
+            UsageLogic.readingFor(root.shownReadings, waitingOption.modelData.id), false, root.usageLoading, true)
+          // The section says it waits for a sign-in: only something else gone wrong is news.
+          hint: status.tone === "error" ? status.text : waitingOption.signInHint
           keyEditable: waitingOption.modelData.auth === "both"
         }
       }
@@ -1590,38 +1565,28 @@ Column {
       }
     }
 
-    // omp (Oh My Pi) signs in to accounts of its own. Read here, they join the providers above. It comes
-    // after the providers it adds to, so Monitored opens the page.
-    Ui.PanelSeparator { width: parent.width; foreground: root.foreground }
+    // omp (Oh My Pi) signs in to accounts of its own. Read here, they join the providers above, so it comes
+    // after them. Without omp on this computer there is nothing to choose.
+    Ui.PanelSeparator { visible: ompSource.visible; width: parent.width; foreground: root.foreground }
     Column {
       id: ompSource
       objectName: "ompSource"
+      visible: !(root.ompFound === false && root.omp.local)
       width: parent.width
-      spacing: Style.spacing.md
+      spacing: Style.spacing.xxs
 
-      Column {
-        width: parent.width
-        spacing: Style.spacing.xxs
-        Label { text: "omp"; font.bold: true }
-        StatusLine { objectName: "ompStatus"; line: root.ompLocalLine }
-      }
       SwitchRow {
         objectName: "ompLocal"
-        visible: !(root.ompFound === false && root.omp.local)
         label: "Read omp's accounts"
         checked: root.omp.local
         onToggled: root.set("ompLocal", !checked)
       }
+      StatusLine { objectName: "ompStatus"; line: root.ompLocalLine }
       Hint {
         objectName: "ompLocalHint"
-        readonly property string failure: root.ompLocalLine.tone === "error" ? UsageLogic.ompLocalMessage(root.ompStatus) : ""
-        text: root.ompFound === false && root.omp.local
-          ? "Install omp to add the accounts it signs in to."
-          : failure !== "" ? failure
-          : root.omp.local && root.ompStatus && root.ompStatus.local === "unused"
-          ? "Once you sign in to an account in omp, its accounts join the providers above. Until then Quotatank does not run omp."
-          : "Adds the accounts omp signs in to, with their limits, from omp usage on this computer. An account you also use here shows once."
-        color: failure !== "" ? root.urgent : Qt.darker(root.foreground, 1.5)
+        visible: text !== ""
+        text: root.ompLocalLine.tone === "error" ? UsageLogic.ompLocalMessage(root.ompStatus) : ""
+        color: root.urgent
       }
     }
   }
@@ -1639,7 +1604,7 @@ Column {
       value: String(root.value("barDisplayMode", "Percentages"))
       onChanged: function(next) { root.set("barDisplayMode", next) }
     }
-    Hint { text: "Vertical bars, and providers without data, show the widget icon instead." }
+    Hint { text: "Vertical bars always show the icon." }
 
     Column {
       visible: root.percentageDisplay
@@ -1672,19 +1637,16 @@ Column {
       }
       SwitchRow {
         objectName: "barShowPeriodsToggle"
-        label: "Show limit period"
+        label: "Show limit period (5h, 7d)"
         checked: root.value("barShowPeriods", true) !== false
         onToggled: root.set("barShowPeriods", !checked)
       }
-      Hint { text: "Tags each chip line with the period of the limit it shows: 5h, 7d, 30d. Off, chips show only the figure and get narrower." }
-
       SwitchRow {
         objectName: "barShowResetsToggle"
         label: "Show when limits reset"
         checked: root.value("barShowResets", false) === true
         onToggled: root.set("barShowResets", !checked)
       }
-      Hint { text: "A time for limits that reset within a day, a date for weekly and monthly ones." }
       SelectRow {
         objectName: "barResetTimeControl"
         visible: root.value("barShowResets", false) === true
@@ -1716,26 +1678,20 @@ Column {
         value: String(Number(root.value("barMaxChips", UsageLogic.DEFAULT_SETTINGS.barMaxChips)))
         onChanged: function(next) { root.set("barMaxChips", Number(next)) }
       }
-      Hint { text: "Past that, the bar keeps the providers closest to a limit and folds the rest into a +N chip." }
-
       SelectRow {
         objectName: "barAccountModeControl"
-        label: "Accounts"
+        label: "Several accounts"
         options: [{ value: "dots", label: "One chip with dots" }, { value: "chips", label: "One chip per account" }]
         value: String(root.value("barAccountMode", "dots")) === "chips" ? "chips" : "dots"
         onChanged: function(next) { root.set("barAccountMode", next) }
       }
-      Hint { text: "For a provider with several accounts: one chip with a dot for each account, or a chip for each account, up to 4." }
-
       SwitchRow {
         objectName: "hideExhaustedProvidersToggle"
         label: "Hide providers that are used up"
         checked: root.value("hideExhaustedProviders", false) === true
         onToggled: root.set("hideExhaustedProviders", !checked)
       }
-      Hint { text: "Removes a chip while one of its weekly or monthly limits is used up. It returns when that limit resets; Limits still shows the provider." }
-
-      Hint { text: "To pin different limits for one provider, open Providers → Customize." }
+      Hint { text: "Until the weekly or monthly limit resets. Limits still shows them." }
     }
   }
 
@@ -1751,8 +1707,6 @@ Column {
       checked: root.value("notifyLimitThresholds", true) !== false
       onToggled: root.set("notifyLimitThresholds", !checked)
     }
-    Hint { text: "A desktop notification when a limit, or a balance, crosses into warning or critical. The colours in the bar and Limits follow the same thresholds." }
-
     Row {
       width: parent.width
       spacing: Style.spacing.lg
@@ -1787,7 +1741,7 @@ Column {
         onApplied: function(entered) { root.set("criticalThreshold", UsageLogic.thresholdToLeft(entered, root.quotaMode)) }
       }
     }
-    Hint { text: (root.quotaMode === "Remaining" ? "A limit turns warning at or below the first value and critical at or below the second." : "A limit turns warning at or above the first value and critical at or above the second.") + " The boundaries stay put when Show limits as changes." }
+    Hint { text: "The colors in the bar and Limits use these too." }
 
     Label { visible: root.moneyMonitored; text: "Low balance"; font.bold: true; topPadding: Style.spacing.md }
     Row {
@@ -1819,8 +1773,7 @@ Column {
     }
     Hint {
       visible: root.moneyMonitored
-      text: "Compared with the " + UsageLogic.joinNames(root.moneyProviderNames) + (root.moneyProviderNames.length === 1 ? " balance" : " balances")
-        + ", each in its own currency."
+      text: "In each balance's own currency."
     }
   }
 
@@ -1833,19 +1786,16 @@ Column {
     SelectRow {
       objectName: "quotaModeControl"
       label: "Show limits as"
-      options: [{ value: "Used", label: "Used (%)" }, { value: "Remaining", label: "Left (%)" }]
+      options: [{ value: "Used", label: "Used" }, { value: "Remaining", label: "Left" }]
       value: root.quotaMode
       onChanged: function(next) { root.set("quotaMode", next) }
     }
-    Hint { text: "Applies to cards, chips, balances, and alerts. Thresholds keep their meaning either way." }
-    Hint { text: "To read one provider the other way round, open Providers → Customize." }
     SwitchRow {
       objectName: "providerColorsToggle"
       label: "Provider colors"
       checked: root.value("providerColors", false) === true
       onToggled: root.set("providerColors", !checked)
     }
-    Hint { text: "Brand colors on chips and meters. Alerts keep the theme's alert color; the cost chart always uses brand colors." }
     SelectRow {
       objectName: "meterStyleControl"
       label: "Meter style"
@@ -1853,7 +1803,6 @@ Column {
       value: UsageLogic.meterStyle(String(root.value("meterStyle", "projection"))).id
       onChanged: function(next) { root.set("meterStyle", next) }
     }
-    Hint { text: "How limit meters look and move while an account spends. Tanks, Gauges, Rings and Compact put every limit of the account in one card." }
     MeterPreview {
       objectName: "meterStylePreview"
       width: parent.width
@@ -1874,21 +1823,19 @@ Column {
       checked: root.value("liveFigure", false) === true
       onToggled: root.set("liveFigure", !checked)
     }
-    Hint { text: "Limit figures carry two decimals that climb at the current rate while an account spends. The next reading corrects them." }
+    Hint { text: "An estimate between readings." }
     SwitchRow {
       objectName: "squareUsageCardsToggle"
-      label: "Square cards"
+      label: "Square corners"
       checked: root.value("squareUsageCards", true) === true
       onToggled: root.set("squareUsageCards", !checked)
     }
-    Hint { text: "Off follows the theme's corner style." }
     SwitchRow {
       objectName: "hideAccountEmailsToggle"
       label: "Hide account emails"
       checked: root.value("hideAccountEmails", true) !== false
       onToggled: root.set("hideAccountEmails", !checked)
     }
-    Hint { text: "Shows Account 1, Account 2, … instead of account identities, on screen and in exports." }
     SelectRow {
       objectName: "motionControl"
       label: "Motion"
@@ -1896,7 +1843,6 @@ Column {
       value: String(root.value("motion", "system")) === "reduced" ? "reduced" : "system"
       onChanged: function(next) { root.set("motion", next) }
     }
-    Hint { text: "Follow Hyprland animates changes, and meters move while an account spends, while Hyprland's animations are on. Reduced shows every change without movement." }
   }
 
   // ---- Costs
@@ -1905,7 +1851,7 @@ Column {
     width: parent.width
     spacing: Style.spacing.lg
 
-    Label { text: "Local history"; font.bold: true }
+    Label { text: "Sessions on this computer"; font.bold: true }
     Repeater {
       model: [{ id: "codex", name: "Codex CLI" }, { id: "claude", name: "Claude Code" }, { id: "opencode", name: "OpenCode" }, { id: "grok", name: "Grok CLI" }, { id: "pi", name: "pi" }]
       delegate: SwitchRow {
@@ -1924,7 +1870,7 @@ Column {
       }
     }
     // omp keeps its sessions here too. They are read with the providers above, so this row has a state
-    // instead of a switch, centred under the switches.
+    // instead of a switch.
     Item {
       objectName: "costLocalOmp"
       width: parent.width
@@ -1934,27 +1880,25 @@ Column {
         id: ompLocalCostLabel
         width: parent.width - ompLocalCostState.width
         anchors.verticalCenter: parent.verticalCenter
-        text: "omp sessions on this computer"
+        text: "omp"
       }
       Hint {
         id: ompLocalCostState
         objectName: "costLocalOmpState"
-        width: Style.space(82)
+        width: implicitWidth
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.NoWrap
         text: UsageLogic.ompLocalCostState(root.costSources, root.value("costLocalProviders", UsageLogic.DEFAULT_SETTINGS.costLocalProviders))
       }
     }
-    Hint { text: "Include sessions recorded on this computer; omp's sessions count for the providers turned on above. Costs are an estimate of API value, not subscription spend." }
 
     SettingsSection {
       id: priceSection
       objectName: "customPricesSection"
       width: parent.width
       title: "Custom prices"
-      summary: prices.priceCount === 0 ? "Automatic pricing" : prices.priceCount + (prices.priceCount === 1 ? " model" : " models")
+      summary: prices.priceCount === 0 ? "None" : prices.priceCount + (prices.priceCount === 1 ? " model" : " models")
       foreground: root.foreground
       fontFamily: root.fontFamily
       onRevealRequested: function(item) { root.revealRequested(item) }
@@ -1987,7 +1931,7 @@ Column {
           text: root.sourceDetail(modelData)
         }
       }
-      Hint { visible: root.costSources.length === 0; text: "Open Costs once to scan the configured sources." }
+      Hint { visible: root.costSources.length === 0; text: "Open Costs to run the first scan." }
     }
   }
 
@@ -2001,30 +1945,22 @@ Column {
       id: refreshField
       objectName: "refreshMinutes"
       width: parent.width
-      label: "Refresh interval (minutes)"
+      label: "Read limits every (minutes)"
       source: Math.round(Number(root.value("refreshIntervalSec", 900)) / 60)
       minimum: 1
       maximum: 60
       integer: true
       onApplied: function(minutes) { root.set("refreshIntervalSec", Math.round(minutes * 60)) }
     }
-    Hint { text: "How often limits are read. Refresh any time with R or the refresh button." }
-
-    Column {
-      width: parent.width
-      spacing: Style.spacing.sm
-      Label { text: "Setup"; font.bold: true }
-      Hint { text: "Walk through sources, providers and the menu bar again. The explanations in Limits and Costs come back too." }
-      Ui.Button {
-        objectName: "runSetupAgain"
-        text: "Run setup again"
-        bordered: true
-        foreground: root.foreground
-        fontFamily: root.fontFamily
-        fontSize: Style.font.bodySmall
-        focusable: true
-        onClicked: root.runSetupAgain()
-      }
+    Ui.Button {
+      objectName: "runSetupAgain"
+      text: "Run setup again"
+      bordered: true
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      fontSize: Style.font.bodySmall
+      focusable: true
+      onClicked: root.runSetupAgain()
     }
 
     SettingsSection {
@@ -2087,7 +2023,7 @@ Column {
         width: parent.width
         spacing: Style.spacing.md
         Label { text: "Reset every setting to its default?"; font.bold: true }
-        Hint { text: "Providers, menu bar, alerts, display, refresh, and cost sources go back to their defaults, including provider order and Customize overrides. Your sources, saved keys and tokens, and custom prices are kept." }
+        Hint { text: "Sources, saved keys and tokens, and custom prices stay." }
         Row {
           spacing: Style.spacing.md
           Ui.Button {
@@ -2146,9 +2082,9 @@ Column {
   // 1 to 3 while setup runs, else 0.
   property int setupStep: 0
   readonly property var setupIntros: [
-    "Where your agents run. This computer is read already; add another computer or a proxy if your agents run there too.",
-    "What was found. Monitor the providers you use: they show in Limits.",
-    "The menu bar. Choose chips or an icon, and which providers get a chip."
+    "Do your agents also run on another computer, or through a proxy? Add it here.",
+    "Monitor the providers you use.",
+    "Choose what the bar shows."
   ]
   signal setupFinished()
 
@@ -2164,7 +2100,7 @@ Column {
     setupFinished()
   }
   function runSetupAgain() {
-    setMany({ setupDone: false, hintsDismissed: "[]" })
+    set("setupDone", false)
     beginSetup()
   }
 
@@ -2249,10 +2185,11 @@ Column {
     }
   }
   function sourceDetail(source) {
-    var labels = { ok: "Included", partial: "Partial history", stale: "Saved history · offline",
+    var labels = { partial: "Partial history", stale: "Saved history · offline",
       missing: "No transcripts", failed: "Unavailable", unavailable: "Unavailable", error: "Unavailable",
       off: "Off", duplicate: "Already included" }
     var name = source.id === "local-omp" ? "omp sessions on this computer" : source.name
+    if (source.status === "ok") return name
     var text = name + " · " + (labels[source.status] || source.status)
     if (source.status === "stale" && source.updatedAt)
       text += " · " + Qt.formatDateTime(new Date(Number(source.updatedAt)), "MMM d, HH:mm")
@@ -2511,8 +2448,8 @@ Column {
     }
   }
 
-  // A Test button and what the test found: after 300 ms without an answer a spinner says what it is
-  // waiting for; then one line per finding.
+  // A Test button, with whatever else its owner puts beside it, and what the test found: after 300 ms without
+  // an answer a spinner says what it is waiting for; then one line per finding.
   component TestBlock: Column {
     id: test
     property bool running: false
@@ -2521,6 +2458,7 @@ Column {
     property string waitingText: "Testing…"
     property var lines: []
     property bool slow: false
+    property alias actions: testActions.data
     signal requested()
     width: parent.width
     spacing: Style.spacing.sm
@@ -2528,22 +2466,26 @@ Column {
 
     TextMetrics { id: labelMetrics; font.family: root.fontFamily; font.pixelSize: Style.font.bodySmall; text: testButton.text }
     TextMetrics { id: testingMetrics; font.family: root.fontFamily; font.pixelSize: Style.font.bodySmall; text: "Testing…" }
-    Ui.Button {
-      id: testButton
-      objectName: test.objectName + "Button"
-      text: test.running ? "Testing…" : "Test"
-      // As wide as "Testing…", so the button keeps its size while it waits.
-      width: implicitWidth + Math.max(0, Math.ceil(testingMetrics.advanceWidth) - Math.ceil(labelMetrics.advanceWidth))
-      enabled: test.ready && !test.running
-      opacity: enabled || test.running ? 1 : 0.45
-      bordered: true
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-      fontSize: Style.font.bodySmall
-      focusable: true
-      Accessible.name: "Test" + (!test.ready && test.blockedReason !== "" ? ". " + test.blockedReason : "")
-      onClicked: if (enabled) test.requested()
-      onActiveFocusChanged: if (activeFocus) root.revealRequested(testButton)
+    Row {
+      id: testActions
+      spacing: Style.spacing.md
+      Ui.Button {
+        id: testButton
+        objectName: test.objectName + "Button"
+        text: test.running ? "Testing…" : "Test"
+        // As wide as "Testing…", so the button keeps its size while it waits.
+        width: implicitWidth + Math.max(0, Math.ceil(testingMetrics.advanceWidth) - Math.ceil(labelMetrics.advanceWidth))
+        enabled: test.ready && !test.running
+        opacity: enabled || test.running ? 1 : 0.45
+        bordered: true
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        fontSize: Style.font.bodySmall
+        focusable: true
+        Accessible.name: "Test" + (!test.ready && test.blockedReason !== "" ? ". " + test.blockedReason : "")
+        onClicked: if (enabled) test.requested()
+        onActiveFocusChanged: if (activeFocus) root.revealRequested(testButton)
+      }
     }
     Hint { objectName: test.objectName + "Blocked"; visible: !test.ready && test.blockedReason !== ""; text: test.blockedReason }
     Timer { interval: 300; running: test.running && !test.slow; onTriggered: test.slow = true }
@@ -2652,6 +2594,8 @@ Column {
 
   component Toggle: Ui.ToggleSwitch {
     foreground: root.foreground
+    // A tight cursor ring: the track ends where the fields and menus above it do.
+    cursorPad: Style.space(2)
     activeFocusOnTab: true
     hasCursor: activeFocus
     Accessible.role: Accessible.CheckBox
@@ -2731,7 +2675,6 @@ Column {
     Toggle {
       id: switchControl
       objectName: switchRow.objectName + "Switch"
-      width: Style.space(82)
       Accessible.name: switchRow.label
       onToggled: switchRow.toggled()
     }
@@ -2816,6 +2759,8 @@ Column {
     id: textRow
     width: parent ? parent.width : 0
     property string label: ""
+    // What a screen reader says when the label leans on the rows around it.
+    property string accessibleName: label
     property string placeholder: ""
     property string source: ""
     property int maximumLength: 4096
@@ -2835,7 +2780,7 @@ Column {
       foreground: root.foreground
       font.family: root.fontFamily
       font.pixelSize: Style.font.bodySmall
-      Accessible.name: textRow.label
+      Accessible.name: textRow.accessibleName
       onTextEdited: textRow.error = ""
       onEditingFinished: textRow.apply(text)
       onActiveFocusChanged: if (activeFocus) root.revealRequested(this)
@@ -2925,7 +2870,7 @@ Column {
         width: parent.width - saveButton.width - parent.spacing
         password: true
         maximumLength: 8191
-        placeholderText: keyRow.saved ? "New key" : keyRow.label
+        placeholderText: keyRow.saved ? "New key" : ""
         foreground: root.foreground
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
@@ -3009,7 +2954,7 @@ Column {
         Label {
           width: parent.width - extraRemove.width - parent.spacing
           anchors.verticalCenter: parent.verticalCenter
-          text: (extraRow.modelData.label || "Key " + (extraRow.index + 2)) + " · saved on this device"
+          text: extraRow.modelData.label || "Key " + (extraRow.index + 2)
           elide: Text.ElideRight
           wrapMode: Text.NoWrap
         }
@@ -3104,7 +3049,7 @@ Column {
         }
       }
       Hint { visible: extra.error !== ""; text: extra.error; color: root.urgent }
-      Hint { text: "Each key shows as its own account in Limits. The name stays on this device." }
+      Hint { text: "Each key is its own account in Limits." }
     }
   }
 
@@ -3132,7 +3077,7 @@ Column {
         + (info.skipped ? " " + info.skipped + " older settings will be skipped." : "")
     }
 
-    Hint { text: "Saves every setting and every key you saved here in one file, encrypted with a passphrase, to move to another computer or keep after uninstalling. Sign-ins that belong to each tool, such as Claude Code or Codex, are not included." }
+    Hint { text: "One encrypted file with every setting and saved key. Sign-ins of tools such as Claude Code are not in it." }
 
     Label { text: "Back up"; font.bold: true }
     SettingsField {
@@ -3324,7 +3269,7 @@ Column {
         onClicked: { backup.found = null; backup.status = ""; restorePass.text = "" }
       }
     }
-    Hint { visible: backup.found !== null; text: "What you pick replaces the current one. The current settings and keys are saved to a backup first, with the same passphrase." }
+    Hint { visible: backup.found !== null; text: "The current settings and keys are backed up first, with the same passphrase." }
   }
 
   component LinkButton: Ui.Button {
@@ -3342,9 +3287,12 @@ Column {
     onActiveFocusChanged: if (activeFocus) root.revealRequested(linkButton)
   }
 
+  readonly property string pendingSetupText: "Finish in the terminal. This updates on its own."
+
   // The one-click fix for a provider that is not signed in: Sign in (opens a terminal with its
   // sign-in command), Install and sign in (mise, then the sign-in), or a link to get the tool.
-  // While a started sign-in is pending it says so; the panel refreshes on its own until it lands.
+  // `pending` while a started sign-in has not landed: its owner shows pendingSetupText, and the panel
+  // refreshes on its own until it does.
   component SetupAction: Row {
     id: setup
     property var entry: null
@@ -3382,22 +3330,18 @@ Column {
       text: setup.action.label
       url: setup.action.url
     }
-    Hint {
-      // Label's parent.width would make the Row's width depend on itself: a polish loop.
-      width: implicitWidth
-      visible: setup.pending
-      anchors.verticalCenter: parent.verticalCenter
-      text: "Finish in the terminal; this updates on its own."
-    }
   }
 
-  // A provider outside the monitored rows: its name and Monitor switch, then its setup hint and,
-  // when it takes a key, where to get one. `keyEditable` offers a key editor on request, for a
-  // provider with a sign-in of its own that can use a key instead.
+  // A provider outside the monitored rows, on one line: its mark, its name, the one-click way to set it up or
+  // to get a key, and its Monitor switch. A hint follows only when there is something the line cannot say.
+  // `keyEditable` offers a key editor on request, for a provider with a sign-in of its own that can use a key
+  // instead.
   component ProviderOption: Column {
     id: option
     required property var modelData
-    property string hint: modelData.signIn
+    // How to sign in, for a provider this widget has no button or link for.
+    readonly property string signInHint: modelData.auth !== "key" && optionSetup.action.kind === "" ? modelData.signIn : ""
+    property string hint: signInHint
     property bool keyEditable: false
     property bool keyOpen: false
     readonly property bool on: UsageLogic.contains(root.enabledProviders, modelData.id)
@@ -3415,11 +3359,33 @@ Column {
       width: parent.width
       spacing: Style.spacing.sm
       ProviderMark { id: optionMark; providerId: option.modelData.id; anchors.verticalCenter: parent.verticalCenter }
-      Label { width: parent.width - optionMark.width - optionSwitch.width - parent.spacing * 2; anchors.verticalCenter: parent.verticalCenter; text: option.modelData.name }
+      Label {
+        width: parent.width - optionMark.width - optionSwitch.width - parent.spacing * 2
+          - (optionSetup.visible ? optionSetup.width + parent.spacing : 0)
+          - (optionLink.visible ? optionLink.width + parent.spacing : 0)
+        anchors.verticalCenter: parent.verticalCenter
+        text: option.modelData.name
+        wrapMode: Text.NoWrap
+        elide: Text.ElideRight
+      }
+      SetupAction {
+        id: optionSetup
+        anchors.verticalCenter: parent.verticalCenter
+        entry: option.modelData
+        reading: UsageLogic.readingFor(root.shownReadings, option.modelData.id)
+      }
+      LinkButton {
+        id: optionLink
+        objectName: option.modelData.id + "KeysLink"
+        visible: option.modelData.keysUrl !== "" && optionSetup.action.kind === ""
+        anchors.verticalCenter: parent.verticalCenter
+        text: option.modelData.keysLinkText
+        url: option.modelData.keysUrl
+      }
       Toggle {
         id: optionSwitch
+        anchors.verticalCenter: parent.verticalCenter
         objectName: "monitor-" + option.modelData.id
-        width: Style.space(82)
         Accessible.name: "Monitor " + option.modelData.name
         checked: option.on
         onToggled: root.setMonitored(option.modelData.id, !option.on)
@@ -3432,32 +3398,8 @@ Column {
       width: parent.width
       leftPadding: optionMark.width + Style.spacing.sm
       spacing: Style.spacing.xs
-      Row {
-        // The sign-in hint is what the Sign in / Install button does, so the button replaces it.
-        readonly property bool hintShown: option.hint !== ""
-          && !(option.hint === option.modelData.signIn && (optionSetup.action.kind === "signin" || optionSetup.action.kind === "install"))
-        visible: hintShown || optionLink.visible
-        width: optionDetails.innerWidth
-        spacing: Style.spacing.sm
-        Hint {
-          visible: parent.hintShown
-          width: parent.width - (optionLink.visible ? optionLink.width + parent.spacing : 0)
-          anchors.verticalCenter: parent.verticalCenter
-          text: option.hint
-        }
-        LinkButton {
-          id: optionLink
-          objectName: option.modelData.id + "KeysLink"
-          visible: option.modelData.keysUrl !== ""
-          text: option.modelData.keysLinkText
-          url: option.modelData.keysUrl
-        }
-      }
-      SetupAction {
-        id: optionSetup
-        entry: option.modelData
-        reading: UsageLogic.readingFor(root.shownReadings, option.modelData.id)
-      }
+      visible: option.hint !== "" || optionSetup.pending || addKeyButton.visible || option.keyOpen
+      Hint { visible: optionSetup.pending || option.hint !== ""; width: optionDetails.innerWidth; text: optionSetup.pending ? root.pendingSetupText : option.hint }
       Ui.Button {
         id: addKeyButton
         objectName: option.modelData.id + "AddKey"
@@ -3479,6 +3421,11 @@ Column {
         label: option.modelData.keyLabel
         settingKey: option.modelData.id + "KeyFile"
         hint: UsageLogic.keyHint(option.modelData)
+      }
+      LinkButton {
+        visible: option.keyOpen && !optionLink.visible && option.modelData.keysUrl !== ""
+        text: option.modelData.keysLinkText
+        url: option.modelData.keysUrl
       }
     }
   }
@@ -3550,7 +3497,7 @@ Column {
     return entry && entry[slot] !== undefined ? entry[slot] : "default"
   }
 
-  // What one provider overrides, for its Customize header: "Default" when nothing.
+  // What one provider overrides, for its Customize header; empty when nothing.
   function overrideSummary(providerId) {
     var parts = []
     var mode = UsageLogic.parseQuotaModes(value("providerQuotaModes", "{}"))[providerId]
@@ -3564,7 +3511,7 @@ Column {
     if (UsageLogic.barChipValue(value("barChipValues", "{}"), providerId) === "pool") parts.push("Pool in menu bar")
     var hidden = (UsageLogic.parseHiddenAccounts(value("hiddenAccounts", "{}"))[providerId] || []).length
     if (hidden) parts.push(hidden + " hidden")
-    return parts.length ? parts.join(" · ") : "Default"
+    return parts.join(" · ")
   }
 
   function customizedCount() {

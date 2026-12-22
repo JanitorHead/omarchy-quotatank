@@ -70,28 +70,10 @@ Column {
     font.pixelSize: Style.font.caption
   }
 
-  Item {
-    width: parent.width
-    implicitHeight: Math.max(title.implicitHeight, range.implicitHeight)
-
-    Ui.PanelSectionHeader {
-      id: title
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
-      text: "WHEN"
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-    }
-
-    PlainText {
-      id: range
-      anchors.right: parent.right
-      anchors.baseline: title.baseline
-      text: "last 7 days, by hour"
-      color: root.dim
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
-    }
+  Ui.PanelSectionHeader {
+    text: "Last 7 days by hour"
+    foreground: root.foreground
+    fontFamily: root.fontFamily
   }
 
   Item {

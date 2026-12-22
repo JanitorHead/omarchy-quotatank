@@ -6,9 +6,9 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "UsageLogic.js" as UsageLogic
 
-// The Costs tab (DESIGN §4): controls, the total with its change against the previous window, the
-// live omp line, the chart, providers, breakdown, when, cache and token details. Panel's footer shows
-// `sourceSummary` beside the update time.
+// The Costs tab (DESIGN §4): controls, the total with its change against the previous window, the chart,
+// providers, breakdown, when, cache and token details. Panel's footer shows `sourceSummary` beside the
+// update time.
 Item {
   id: root
 
@@ -23,7 +23,6 @@ Item {
   // Hovering a provider row dims the others in the chart; clicking isolates and rescales to it.
   property string focusedProvider: ""
   property string isolatedProvider: ""
-  property bool isolateHintSeen: false
   // Panel's Motion (DESIGN §1) and OmpActivity (live omp requests); either may be null.
   property var motion: null
   property var ompActivity: null
@@ -81,8 +80,6 @@ Item {
       series.map(function(entry) { return entry.id }))
     return totals.requests > 0 ? totals : null
   }
-  property real nowSeconds: Date.now() / 1000
-  readonly property bool liveActive: !!live && nowSeconds - live.lastAt <= 120
   // Costs follows omp here: live requests add to a scan of this computer's omp sessions.
   readonly property bool liveFollowing: hasResult && scanHasOmp && !!ompActivity && ompActivity.state === "live"
   readonly property var delta: UsageLogic.costDelta(currentTotal(),
@@ -123,20 +120,12 @@ Item {
 
   signal periodRequested(int days)
   signal menuClosed()
-  signal hintDismissed(string hintId)
-  // The heatmap's one-line explanation, until it is dismissed (UsageLogic.hintShown).
-  property bool heatmapHintShown: false
 
   implicitHeight: content.implicitHeight
   onMetricChanged: tokenDetailsExpanded = metric === "tokens"
   onVisibleChanged: if (!visible) {
     closeMenu()
     focusedProvider = ""
-  }
-  // A new request starts the live line's two minutes again.
-  onLiveRevisionChanged: {
-    nowSeconds = Date.now() / 1000
-    liveExpiry.restart()
   }
   onProvidersChanged: {
     var known = providers.some(function(row) { return row && String(row.id) === root.isolatedProvider })
@@ -192,16 +181,8 @@ Item {
     return format(currentTotal())
   }
 
-  function liveText() {
-    var amount = liveAmount()
-    if (amount <= 0) return "Live from omp"
-    return "Live from omp · +" + (metric === "tokens" ? UsageLogic.formatTokens(amount) + " tokens" : UsageLogic.formatUsd(amount))
-      + " since the last scan"
-  }
-
   function toggleIsolation(providerId) {
     if (providers.length < 2) return
-    isolateHintSeen = true
     focusedProvider = ""
     isolatedProvider = isolatedProvider === providerId ? "" : providerId
   }
@@ -209,11 +190,10 @@ Item {
   function providerMetaText(row) {
     if (!row) return ""
     if (row.status === "missing" || row.status === "failed")
-      return String(row.message || "Usage coverage unavailable")
-    if (row.historyStatus === "unavailable") return "History unavailable"
+      return String(row.message || "No history")
+    if (row.historyStatus === "unavailable") return "No history"
     return UsageLogic.formatTokens(row.totalTokens) + " tokens"
-      + (Number(row.records || 0) > 0
-        ? " · " + pricingPercent(row) + " of requests priced" : "")
+      + (Number(row.unpricedRecords || 0) > 0 ? " · " + pricingPercent(row) + " of requests priced" : "")
   }
 
   function pricingPercent(row) {
@@ -224,39 +204,25 @@ Item {
 
   function pricingNotice() {
     if (!lowPricingCoverage) return ""
-    if (Number(totals.pricedRecords || 0) === 0) return "Pricing unavailable · tokens are still included"
-    return "Incomplete estimate · " + pricingPercent(totals) + " of requests priced"
+    if (Number(totals.pricedRecords || 0) === 0) return "No prices for these models"
+    return "Only " + pricingPercent(totals) + " of requests have a price"
   }
 
-  // The period behind the figures, which can differ from the selected tab while a new scan runs.
+  // The period behind the figures, which can differ from the selected tab while a new scan runs, and what
+  // omp's live requests have added to it since.
   function summaryDetail() {
     var records = Number(totals.records || 0)
     var parts = [displayedPeriodDays === 1 ? "24 hours" : displayedPeriodDays + " days",
       UsageLogic.costRequestsText(records)]
     if (totals.sessions !== null && totals.sessions !== undefined)
       parts.push(UsageLogic.costCount(totals.sessions) + (Number(totals.sessions) === 1 ? " session" : " sessions"))
-    return parts.join(" · ")
+    var added = liveAmount()
+    return parts.join(" · ") + (added > 0 ? "\n" + format(added) + (metric === "tokens" ? " tokens" : "") + " since the last scan" : "")
   }
 
   function summaryLine() {
     var requests = UsageLogic.costRequestsText(Number(totals.records || 0) + (live ? live.requests : 0))
-    return (metric === "cost" ? "Estimated API value, not subscription spend" : "Tokens processed, cache reads included")
-      + " · " + requests
-  }
-
-  function chartRange() {
-    if (periods.length === 0) return ""
-    if (hourly) return "last 24 hours"
-    var first = UsageLogic.costBucketDate(periods[0].start)
-    var last = UsageLogic.costBucketDate(periods[periods.length - 1].start)
-    return first && last ? UsageLogic.costMonthDay(first) + " – " + UsageLogic.costMonthDay(last) : ""
-  }
-
-  // Ends the live line two minutes after the last request; one shot per request, never a loop.
-  Timer {
-    id: liveExpiry
-    interval: Math.max(1000, root.live ? Math.ceil((root.live.lastAt + 121) * 1000 - Date.now()) : 1000)
-    onTriggered: root.nowSeconds = Date.now() / 1000
+    return (metric === "cost" ? "At API prices, not what you pay" : "Cache reads included") + " · " + requests
   }
 
   Column {
@@ -294,9 +260,9 @@ Item {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         options: [
-          { value: "1", label: "24H" },
-          { value: "7", label: "7D" },
-          { value: "30", label: "30D" }
+          { value: "1", label: "24h" },
+          { value: "7", label: "7d" },
+          { value: "30", label: "30d" }
         ]
         value: String(root.periodDays)
         foreground: root.foreground
@@ -352,7 +318,7 @@ Item {
 
       Item {
         width: parent.width
-        implicitHeight: Math.max(total.implicitHeight, deltaChip.visible ? deltaChip.height : 0)
+        implicitHeight: total.implicitHeight
 
         RollingNumber {
           id: total
@@ -369,6 +335,7 @@ Item {
 
           HoverHandler { id: totalHover }
           Ui.PanelToolTip {
+            objectName: "costSummaryTooltip"
             visible: totalHover.hovered
             text: root.summaryDetail()
             fontFamily: root.fontFamily
@@ -376,35 +343,23 @@ Item {
         }
 
         // Change against the equal window before; a direction, not a verdict, so it stays neutral.
-        Rectangle {
-          id: deltaChip
+        PlainText {
           objectName: "costDelta"
-          readonly property string text: root.deltaText
           visible: text !== ""
           anchors.left: total.right
           anchors.leftMargin: Style.spacing.lg
-          anchors.verticalCenter: total.verticalCenter
-          width: deltaLabel.implicitWidth + Style.spacing.lg * 2
-          height: deltaLabel.implicitHeight + Style.spacing.sm
-          radius: height / 2
-          color: root.alpha(root.foreground, 0.08)
-          border.width: Style.spacing.hairline
-          border.color: root.alpha(root.foreground, 0.22)
+          anchors.right: parent.right
+          anchors.baseline: total.baseline
+          text: root.deltaText
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          font.features: { "tnum": 1 }
+          elide: Text.ElideRight
           Accessible.role: Accessible.StaticText
           Accessible.name: root.delta ? (root.delta.direction === 0 ? text
             : (root.delta.direction > 0 ? "Up " : "Down ") + Math.abs(root.delta.percent) + "% on the previous "
               + UsageLogic.costPeriodPhrase(root.displayedPeriodDays)) : ""
-
-          PlainText {
-            id: deltaLabel
-            anchors.centerIn: parent
-            text: deltaChip.text
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-            font.weight: Font.DemiBold
-            font.features: { "tnum": 1 }
-          }
         }
       }
 
@@ -428,80 +383,12 @@ Item {
         font.pixelSize: Style.font.caption
         wrapMode: Text.WordWrap
       }
-
-      // While Costs follows omp, the line keeps its place so nothing below moves as requests come and go:
-      // the dot fills while omp reports requests (last 2 minutes), and the figure holds until the next scan.
-      Item {
-        id: liveLine
-        objectName: "costLiveLine"
-        readonly property bool shown: root.liveFollowing
-        readonly property bool active: root.liveActive
-        width: parent.width
-        height: shown ? liveRow.implicitHeight + Style.spacing.xs : 0
-        visible: height > 0
-        clip: true
-        opacity: shown ? 1 : 0
-
-        Behavior on height {
-          NumberAnimation { duration: root.motion ? root.motion.duration(root.motion.row) : 0; easing.type: Easing.OutCubic }
-        }
-        Behavior on opacity {
-          NumberAnimation { duration: root.motion ? root.motion.duration(root.motion.row) : 0; easing.type: Easing.OutCubic }
-        }
-
-        Row {
-          id: liveRow
-          y: Style.spacing.xs
-          spacing: Style.spacing.md
-
-          Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: Style.space(6)
-            height: width
-            radius: width / 2
-            color: liveLine.active ? Commons.Color.accent : "transparent"
-            border.width: liveLine.active ? 0 : 1
-            border.color: root.dim
-          }
-
-          PlainText {
-            objectName: "costLiveText"
-            text: root.liveText()
-            color: liveLine.active ? Commons.Color.accent : root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-            font.weight: Font.Medium
-          }
-        }
-      }
     }
 
     Column {
       visible: root.hasResult
       width: parent.width
       spacing: Style.spacing.lg
-
-      Item {
-        width: parent.width
-        implicitHeight: chartTitle.implicitHeight
-
-        Ui.PanelSectionHeader {
-          id: chartTitle
-          anchors.left: parent.left
-          text: root.hourly ? "BY HOUR" : "BY DAY"
-          foreground: root.foreground
-          fontFamily: root.fontFamily
-        }
-
-        PlainText {
-          anchors.right: parent.right
-          anchors.baseline: chartTitle.baseline
-          text: root.chartRange()
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-      }
 
       CostChart {
         id: chart
@@ -524,7 +411,7 @@ Item {
       PlainText {
         visible: root.periods.some(function(row) { return row.historyStatus === "unavailable" })
         width: parent.width
-        text: "Outlined gaps: history unavailable"
+        text: "Outlined " + (root.hourly ? "hours" : "days") + " have no history"
         color: root.dim
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
@@ -540,7 +427,6 @@ Item {
       rows: root.providerRows
       focusedProvider: root.focusedProvider
       isolatedProvider: root.isolatedProvider
-      hintSeen: root.isolateHintSeen
       valueWidth: root.valueColumnWidth
       barWidth: root.barColumnWidth
       motion: root.motion
@@ -572,18 +458,7 @@ Item {
       onExpandRequested: function(expanded) { root.modelsExpanded = expanded }
     }
 
-    HintLine {
-      objectName: "hint-heatmap"
-      width: parent.width
-      hintId: "heatmap"
-      shown: root.heatmapHintShown && heatmapView.visible
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-      onDismissed: function(hintId) { root.hintDismissed(hintId) }
-    }
-
     CostHeatmap {
-      id: heatmapView
       objectName: "costWhen"
       visible: root.hasResult && hasActivity
       width: parent.width
@@ -602,24 +477,27 @@ Item {
       width: parent.width
       implicitHeight: Math.max(cacheTitle.implicitHeight, cacheValue.implicitHeight)
       Accessible.role: Accessible.StaticText
-      Accessible.name: root.cache ? root.cache.text : ""
+      Accessible.name: root.cache ? cacheTitle.text + ", " + root.cache.percent + (root.cache.saved !== "" ? ", " + root.cache.saved : "") : ""
 
-      Ui.PanelSectionHeader {
+      PlainText {
         id: cacheTitle
         anchors.left: parent.left
+        anchors.leftMargin: Style.spacing.md
         anchors.verticalCenter: parent.verticalCenter
-        text: "CACHE"
-        foreground: root.foreground
-        fontFamily: root.fontFamily
+        text: "Read from cache"
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
       }
 
       PlainText {
+        objectName: "costCacheSaved"
         anchors.left: cacheTitle.right
-        anchors.leftMargin: Style.spacing.controlGap
+        anchors.leftMargin: Style.spacing.md
         anchors.right: cacheMeter.left
         anchors.rightMargin: Style.spacing.controlGap
-        anchors.verticalCenter: parent.verticalCenter
-        text: root.cache ? root.cache.label : ""
+        anchors.baseline: cacheTitle.baseline
+        text: root.cache ? root.cache.saved : ""
         elide: Text.ElideRight
         color: root.dim
         font.family: root.fontFamily
@@ -688,14 +566,13 @@ Item {
         rowSpacing: Style.spacing.lg
 
         Repeater {
-          model: [
-            { label: "Processed", value: UsageLogic.formatTokens(root.totals.totalTokens) },
+          // Under Tokens the total and each provider's share are already on the page.
+          model: (root.metric === "tokens" ? [] : [{ label: "Processed", value: UsageLogic.formatTokens(root.totals.totalTokens) }]).concat([
             { label: "Cached input", value: UsageLogic.formatTokens(root.totals.cachedInputTokens) },
             { label: "Uncached input", value: UsageLogic.formatTokens(root.totals.uncachedInputTokens) },
             { label: "Output", value: UsageLogic.formatTokens(root.totals.outputTokens) },
-            { label: "Reasoning output", value: UsageLogic.formatTokens(root.totals.reasoningTokens) },
-            { label: "Cache savings", value: UsageLogic.formatUsd(root.totals.cacheSavingsUsd) }
-          ]
+            { label: "Reasoning output", value: UsageLogic.formatTokens(root.totals.reasoningTokens) }
+          ])
 
           delegate: Column {
             required property var modelData
@@ -719,7 +596,7 @@ Item {
         }
       }
       Column {
-        visible: root.tokenDetailsExpanded
+        visible: root.tokenDetailsExpanded && root.metric !== "tokens"
         width: parent.width
         spacing: Style.spacing.md
 
@@ -744,7 +621,7 @@ Item {
       topPadding: Style.spacing.huge
       bottomPadding: Style.spacing.huge
       text: root.totals.historyStatus === "unavailable"
-        ? "Session history is unavailable for this period." : "No transcript usage was found in this period."
+        ? "No session history for this period." : "No requests in this period."
       color: root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.bodySmall

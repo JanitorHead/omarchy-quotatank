@@ -51,7 +51,7 @@ class ProjectContractTests(unittest.TestCase):
             "refreshIntervalSec", "enabledProviders", "barDisplayMode", "barScreens", "quotaMode", "barWindow", "barWindowSecondary", "barProviders",
             "barProviderLimits", "barShowResets", "barShowPeriods", "barResetTimeFormat", "barResetDateFormat",
             "warningThreshold", "criticalThreshold",
-            "sources", "mainComputer", "sourcesVersion", "sourcesNotice", "setupDone", "hintsDismissed",
+            "sources", "mainComputer", "sourcesVersion", "sourcesNotice", "setupDone",
             "hideAccountEmails", "squareUsageCards", "providerColors", "liveFigure", "meterStyle", "notifyLimitThresholds", "costPriceOverrides",
             "costLocalProviders", "extraKeys",
             "ompLocal", "barAccountMode", "motion", "accountModes", "barChipValues", "hiddenAccounts", "subscriptionEnds", "accountNames",
@@ -194,6 +194,12 @@ class ProjectContractTests(unittest.TestCase):
         for operation in ("limits", "costs"):
             self.assertIn(f"function {operation}(", panel)
 
+    def test_labels_are_never_all_caps(self):
+        # Omarchy's own section headers are sentence case, and capitals shout over the figures they introduce.
+        for path in sorted(ROOT.glob("*.qml")):
+            self.assertNotRegex(path.read_text(), r'\b(?:text|title|label|summary|headerText): "(?!(?:URL|API|CPA)")[A-Z]{3,}(?: [A-Z]+)*"',
+                                f"{path.name}: write labels in sentence case")
+
     def test_cost_tab_is_native_isolated_and_honest(self):
         panel = (ROOT / "Panel.qml").read_text()
         costs = (ROOT / "UsageCosts.qml").read_text()
@@ -201,7 +207,6 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn('{ value: "costs", label: "Costs" }', panel)
         self.assertIn("CostBackend {", panel)
         self.assertIn("UsageCosts {", panel)
-        self.assertIn("Estimated API value, not subscription spend", costs)
         self.assertIn('return "—"', costs)
         self.assertIn("periodDays", backend)
         self.assertIn('choices=(1, 7, 30)', (ROOT / "scripts" / "cost-fetch.py").read_text())

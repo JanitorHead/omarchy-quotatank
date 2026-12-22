@@ -3,13 +3,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui as Ui
 import "UsageLogic.js" as UsageLogic
 
 // How long the accounts last until the binding short window resets, as lanes on one time axis from
 // now (left) to the reset (right). One at a time, each account takes over where the previous one
 // runs out; together, all run down side by side. A gap lane shows the time with nothing left.
-Ui.BorderSurface {
+Item {
   id: root
 
   // UsageLogic.accountRunway(); null hides the lanes.
@@ -23,7 +22,6 @@ Ui.BorderSurface {
   property color foreground: Commons.Color.foreground
   property color urgent: Commons.Color.urgent
   property string fontFamily: Style.font.family
-  property real cardRadius: 0
   property var motion: null
 
   readonly property color dim: Qt.darker(foreground, 1.55)
@@ -51,7 +49,7 @@ Ui.BorderSurface {
   }
 
   function laneFor(key) {
-    if (key === "gap") return hasGap
+    if (key === "gap") return runway && hasGap
       ? { index: -1, kind: "gap", start: runway.gapStart, end: runway.horizon, startAt: nowSeconds + runway.gapStart, endAt: runway.resetsAt }
       : null
     for (var i = 0; i < lanes.length; i++)
@@ -70,22 +68,10 @@ Ui.BorderSurface {
     return "no reading"
   }
 
-  readonly property string hint: {
-    if (!runway) return ""
-    // The account in use has ended: the lanes start from the account to switch to.
-    if (runway.endedInUse >= 0 && lanes.length > 0 && (lanes[0].kind === "runs" || lanes[0].kind === "lasts"))
-      return "The account in use has ended: switch to " + nameOf(lanes[0].index) + "."
-    if (runway.gap >= runway.horizon - 1) return lanes.length > 1 ? "Every account is used up until the reset." : ""
-    if (!runway.spending) return lanes.length > 1 ? "Nothing is being spent: every account lasts until the reset." : ""
-    if (runway.mode === "together") return "Used together: the accounts run down at the same time."
-    if (lanes.length < 2) return ""
-    var first = lanes[0]
-    var next = lanes[1]
-    if (first.kind === "lasts") return nameOf(first.index) + " lasts until the reset at this pace."
-    if (next.kind === "takesover" || next.kind === "runs")
-      return "One at a time: " + nameOf(next.index) + " takes over when " + nameOf(first.index) + " runs out."
-    return ""
-  }
+  // The one thing the lanes cannot draw: the account in use has ended, so they start from the one to switch to.
+  readonly property string hint: runway && runway.endedInUse >= 0 && lanes.length > 0
+    && (lanes[0].kind === "runs" || lanes[0].kind === "lasts")
+    ? "The account in use has ended: switch to " + nameOf(lanes[0].index) + "." : ""
 
   function sync() {
     var keys = []
@@ -103,14 +89,17 @@ Ui.BorderSurface {
   onRunwayChanged: Qt.callLater(sync)
   Component.onCompleted: sync()
 
-  implicitHeight: runwayContent.implicitHeight + contentTopInset + contentBottomInset
-  color: Style.normalFillFor(root.foreground, Commons.Color.accent, root.urgent)
-  borderSpec: Border.controlSpec("normal", root.foreground, Commons.Color.accent, root.urgent)
-  padding: Style.spacing.xxl
-  radius: root.cardRadius
+  implicitHeight: runwayContent.implicitHeight
 
   Accessible.role: Accessible.StaticText
-  Accessible.name: titleText.text + ", " + root.hint
+  // The lanes in words, for whoever cannot see them.
+  Accessible.name: {
+    var parts = [titleText.text]
+    for (var i = 0; i < lanes.length; i++) parts.push(nameOf(lanes[i].index) + " " + noteFor(lanes[i]))
+    if (hasGap) parts.push(noteFor(laneFor("gap")))
+    if (hint !== "") parts.push(hint)
+    return parts.join(", ")
+  }
 
   ListModel { id: laneRows }
 
@@ -129,12 +118,7 @@ Ui.BorderSurface {
 
   Column {
     id: runwayContent
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.top: parent.top
-    anchors.leftMargin: root.contentLeftInset
-    anchors.rightMargin: root.contentRightInset
-    anchors.topMargin: root.contentTopInset
+    width: parent.width
     spacing: Style.spacing.lg
 
     Item {

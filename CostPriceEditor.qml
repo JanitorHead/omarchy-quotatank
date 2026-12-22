@@ -102,21 +102,9 @@ Column {
   ListModel { id: prices }
 
   Label {
-    text: "Prices are USD per million tokens and override automatic rates."
-    opacity: 0.7
+    text: "USD per million tokens. An empty cache price uses the input price."
     font.pixelSize: Style.font.caption
-  }
-  SettingsSection {
-    width: parent.width
-    title: "Learn more"
-    foreground: root.foreground
-    fontFamily: root.fontFamily
-    onRevealRequested: function(item) { root.revealRequested(item) }
-    Label {
-      text: "Pick a model from your costs, or type its exact ID, including its provider and any [variant]. Overrides apply across all sources. Remove a row to restore automatic pricing. Blank cache prices use the input price; enter 0 for free tokens."
-      font.pixelSize: Style.font.caption
-      color: Qt.darker(root.foreground, 1.5)
-    }
+    color: Qt.darker(root.foreground, 1.5)
   }
   Label { visible: root.loadError !== ""; text: root.loadError; color: root.urgent }
   Ui.Button {
@@ -220,12 +208,6 @@ Column {
         onActiveFocusChanged: if (activeFocus) root.revealRequested(this)
       }
     }
-  }
-  Label {
-    text: prices.count === 0 ? "Automatic prices are in use. Unknown models remain unpriced."
-      : "Blank cache prices use the input price. Enter 0 explicitly for free tokens."
-    opacity: 0.7
-    font.pixelSize: Style.font.caption
   }
   Ui.Button {
     objectName: "addCostPriceButton"

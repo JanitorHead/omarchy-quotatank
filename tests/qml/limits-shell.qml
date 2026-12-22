@@ -114,7 +114,7 @@ ShellRoot {
     return Object.assign({ id: "claude", name: "Claude Code", status: "ok", accountId: id, label: id,
       origin: "omarchy", windows: [session(10, 0), weekly(20)] }, extra || {})
   }
-  // OMP ROUTING fixtures: the tests/test_usage_logic.js shapes (a window resets in `resetIn` seconds from now).
+  // omp routing fixtures: the tests/test_usage_logic.js shapes (a window resets in `resetIn` seconds from now).
   function ompWindow(id, used, resetIn, seconds) {
     return { id: id, label: id === "weekly" ? "Weekly limit" : "5-hour limit", used: used, remaining: 100 - used,
       resetsAt: now + resetIn, windowSeconds: seconds }
@@ -132,7 +132,7 @@ ShellRoot {
       recentByAccount: {}, warningThreshold: 25, criticalThreshold: 10, extraKeys: "{}", hideEmails: true })
     return state ? state.routing : null
   }
-  // The text of the three OMP ROUTING slots, top to bottom (" " where a slot is empty).
+  // The text of the three omp routing slots, top to bottom (" " where a slot is empty).
   function ompLines(panel) {
     var lines = []
     for (var i = 0; i < 3; i++) lines.push(find(panel, "ompRoutingLine-" + i).text)
@@ -204,7 +204,8 @@ ShellRoot {
     comingUp = create("ComingUpList.qml", { width: 420, nowSeconds: now, account: comingAccount })
     // A reset that passed on the live clock after the reading stays listed until the next reading.
     justReset = create("ComingUpList.qml", { width: 420, nowSeconds: now + 120, readingAt: now,
-      account: login("reset", { windows: [Object.assign(weekly(20), { resetsAt: now + 60 })] }) })
+      account: login("reset", { windows: [Object.assign(weekly(20), { resetsAt: now + 60 })],
+        credits: { resetCreditsExpiresAt: now + 5 * 86400 } }) })
     ompPair = create("OmpRouting.qml", { width: 420,
       routing: ompRouting(ompProvider([ompLogin("Work", ompCool), ompLogin("Personal", ompCool)]), "together") })
     ompDrain = create("OmpRouting.qml", { width: 420,
@@ -320,23 +321,22 @@ ShellRoot {
     check(!rising.meter.blocks.tickVisible, "the pace tick hides until the pointer is on the meter")
     check(quiet.forecastSegment === null && !quiet.meter.blocks.forecastActive, "no pace, no forecast")
     // A weekly limit with room at reset: the footer says what is left and the pace that spends it.
-    check(find(leftoverCard, "limitVerdict").text === "65% left over at reset · use 27%/day to spend it",
+    check(find(leftoverCard, "limitVerdict").text === "65% left over · use 27%/day",
       "a leftover is the verdict: " + find(leftoverCard, "limitVerdict").text)
     // The group card gives every limit the same leftover verdict as its limit card.
-    check(find(groupLeftover, "tankVerdict").text === "65% left over at reset · use 27%/day to spend it",
+    check(find(groupLeftover, "tankVerdict").text === "65% left over · use 27%/day",
       "a group card's leftover is the verdict: " + find(groupLeftover, "tankVerdict").text)
     // Coming up: the banked reset expires first, then the limit resets, then the subscription ends.
     var coming = [find(comingUp, "comingUpItem-0"), find(comingUp, "comingUpItem-1"), find(comingUp, "comingUpItem-2")]
-    check(comingUp.visible && coming[0] && coming[0].text.indexOf("Banked reset expires ") === 0, "the banked reset expires first: " + (coming[0] ? coming[0].text : "(none)"))
-    check(justReset.visible && find(justReset, "comingUpItem-0") && find(justReset, "comingUpItem-0").text.indexOf("Weekly limit resets ") === 0,
+    check(comingUp.visible && coming[0] && coming[0].text === "Banked reset expires" && coming[0].day !== "", "the banked reset expires first: " + (coming[0] ? coming[0].text : "(none)"))
+    check(justReset.visible && find(justReset, "comingUpItem-0") && find(justReset, "comingUpItem-0").text.indexOf("Weekly limit resets") === 0,
       "a reset passed since the reading stays listed: " + (find(justReset, "comingUpItem-0") ? find(justReset, "comingUpItem-0").text : "(none)"))
-    check(coming[1] && coming[1].text.indexOf("Weekly limit resets ") === 0, "then the limit resets: " + (coming[1] ? coming[1].text : "(none)"))
-    check(coming[2] && coming[2].text.indexOf("Subscription ends ") === 0 && find(comingUp, "comingUpItem-3") === null, "the subscription ends last")
+    check(coming[1] && coming[1].text.indexOf("Weekly limit resets") === 0, "then the limit resets: " + (coming[1] ? coming[1].text : "(none)"))
+    check(coming[2] && coming[2].text === "Subscription ends" && find(comingUp, "comingUpItem-3") === null, "the subscription ends last")
     // An ended subscription has nothing coming up: the list hides.
     var ended = create("ComingUpList.qml", { width: 420, nowSeconds: now, account: login("old", { subscription: { ended: true } }) })
     check(!ended.visible && find(ended, "comingUpItem-0") === null, "an ended subscription has nothing coming up")
-    // OMP ROUTING: omp's next account and why; the switch point only when drain decides; one warning; no block without omp.
-    check(find(ompPair, "ompRoutingHeading").text === "OMP ROUTING", "the block has its heading")
+    // omp's routing: its next account and why; the switch point only when drain decides; one warning; no block without omp.
     check(find(ompPair, "ompRoutingLine-0").text === "Next session: Work · first in omp's order.",
       "omp's next account and why: " + find(ompPair, "ompRoutingLine-0").text)
     check(find(ompPair, "ompRoutingLine-0").line.tooltip === "Next session: Work · first in omp's order.\nomp ranks again for each request: a model with its own limit or one that needs a higher plan, or a fast tier, can go to another account.",
@@ -348,13 +348,13 @@ ShellRoot {
     check(find(ompDrain, "ompRoutingLine-1").line.tooltip.indexOf("Running sessions keep their account while active.") >= 0,
       "the switch point explains that running sessions stay")
     var endedLines = ompLines(ompEnded)
-    check(endedLines.indexOf("Work's subscription ended, but omp still signs in with it: remove it in omp.") >= 0,
+    check(endedLines.indexOf("Work has ended: remove it in omp.") >= 0,
       "an ended omp account is warned: " + endedLines.join(" | "))
     check(endedLines.indexOf(" ") === -1 || endedLines.slice(endedLines.indexOf(" ")).every(function (t) { return t === " " }),
       "the lines fill the slots from the top")
-    check(!ompNone.visible && find(ompNone, "ompRoutingLine-0").text === " ", "no omp account, no OMP ROUTING block")
+    check(!ompNone.visible && find(ompNone, "ompRoutingLine-0").text === " ", "no omp account, no routing block")
     // The block stays with an ended omp account: the warning is what the user needs to see.
-    check(ompEnded.visible && ompLines(ompEnded)[0] !== " ", "an ended omp account keeps the OMP ROUTING block visible")
+    check(ompEnded.visible && ompLines(ompEnded)[0] !== " ", "an ended omp account keeps the routing block visible")
     // Spending: the meter would sweep, but reduced motion keeps it still; the live figure climbs.
     rising.spending = true
     rising.readingAt = now - 50
@@ -482,8 +482,6 @@ ShellRoot {
         w.selectProviderId("claude")
         root.check(w.detailAccount === w.selectedAccount && w.selectedAccount !== null,
           "several accounts: the meters follow the selected login")
-        root.check(w.limitsHint === "accounts" && root.find(content, "hint-accounts").visible
-          && !root.find(content, "hint-runway").visible, "Limits explains one part at a time, the account list first")
         // The recorder stands in for Omarchy: it notes the command and switches the synthetic registry.
         w.accountEvents.runArgv = function(argv) {
           root.argvs = root.argvs.concat([argv])
@@ -530,7 +528,7 @@ ShellRoot {
         root.check(root.widget.limitCards.count === UsageLogic.USAGE_LIST_LIMITS.windows,
           "a card per kept limit: " + root.widget.limitCards.count)
         root.check(!root.widget.setupWanted && !root.widget.configuring, "settings carried over from before skip setup")
-        // A fresh install, with a bar that saves: setup first, then Limits explains one part at a time.
+        // A fresh install, with a bar that saves: setup first, then Limits.
         root.fresh = Qt.createComponent(Quickshell.env("QUOTATANK_REPO_URL") + "/Panel.qml").createObject(host, {
           moduleName: "test.fresh", ipcTarget: "test.fresh", bar: savingBar, settings: {} })
         root.check(root.fresh !== null, "a fresh panel loads")
@@ -546,17 +544,6 @@ ShellRoot {
         root.check(f.configuring && f.settingsForm.setupStep === 2, "opening the panel again resumes setup where it was left")
         f.settingsForm.finishSetup()
         root.check(f.viewMode === "limits" && savingShell.saved.setupDone === true, "finishing setup lands on Limits")
-        f.selectProviderId("claude")
-        root.phase++
-      } else if (root.phase === 10) {
-        var fp = root.fresh
-        root.check(fp.limitsHint === "accounts", "the account list is explained first: " + fp.limitsHint)
-        var hint = fp.accountList
-        while (hint.parent) hint = hint.parent
-        hint = root.find(hint, "hint-accounts")
-        root.find(hint, "hintDismiss").clicked()
-        root.check(savingShell.saved.hintsDismissed === '["accounts"]' && !hint.visible, "Got it is saved and the line goes")
-        root.check(fp.limitsHint === "forecast", "then the next part explains itself: " + fp.limitsHint)
         console.log("Limits QML contract: passed")
         Qt.quit()
       }

@@ -3,10 +3,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui as Ui
 import "UsageLogic.js" as UsageLogic
 
-// The account's next dates in order (UsageLogic.comingUpItems): a banked reset that expires, the limit's
-// reset with what it leaves over, and the subscription's end. Hidden when there is nothing to list.
+// The account's next dates in order (UsageLogic.comingUpItems), the day in its own column: a banked reset that
+// expires, the limit's reset and the subscription's end. Hidden when there is nothing to list.
 Column {
   id: root
 
@@ -22,29 +23,57 @@ Column {
   visible: items.length > 0
   spacing: Style.spacing.xs
 
-  PlainText {
-    objectName: "comingUpHeading"
-    width: root.width
-    text: "Coming up"
-    color: root.foreground
+  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property real dayWidth: {
+    var widest = 0
+    for (var i = 0; i < items.length; i++) widest = Math.max(widest, metrics.advanceWidth(items[i].day))
+    return Math.ceil(widest)
+  }
+
+  FontMetrics {
+    id: metrics
     font.family: root.fontFamily
     font.pixelSize: Style.font.caption
+  }
+
+  Ui.PanelSectionHeader {
+    objectName: "comingUpHeading"
+    text: "Coming up"
+    foreground: root.foreground
+    fontFamily: root.fontFamily
   }
 
   Repeater {
     model: root.items
 
-    PlainText {
+    Item {
+      id: item
       required property var modelData
       required property int index
 
       objectName: "comingUpItem-" + index
+      readonly property string day: modelData.day
+      readonly property string text: modelData.text
       width: root.width
-      text: modelData.text
-      color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.7)
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
-      wrapMode: Text.WordWrap
+      implicitHeight: event.implicitHeight
+
+      PlainText {
+        text: item.day
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+
+      PlainText {
+        id: event
+        x: root.dayWidth + Style.spacing.xxl
+        width: parent.width - x
+        text: item.text
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+      }
     }
   }
 }

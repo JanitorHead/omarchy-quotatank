@@ -204,7 +204,7 @@ ShellRoot {
         boundaryOverview.totals.pricedRecords = 0
         boundaryOverview.totals.unpricedRecords = 1000
         root.overview.payload = boundaryOverview
-        root.check(root.overview.pricingNotice().indexOf("Pricing unavailable") === 0, "unavailable pricing still warns")
+        root.check(root.overview.pricingNotice() === "No prices for these models", "unavailable pricing still warns")
         root.overview.payload = originalOverview
         root.find(root.overview, "costMetricMenu").changed("tokens")
         root.check(root.find(root.overview, "costTokenDetails").visible, "Tokens automatically opens token details")
@@ -257,7 +257,7 @@ ShellRoot {
         ] }
         list.forceLayout()
         root.check(root.form.providerRows.map(function (row) { return row.id }).join(",") === "claude,codex,openrouter", "rows show the providers in use, in the saved order")
-        root.check(root.find(root.form, "status-claude").text === "Connected · Max", "a connected provider names its plan")
+        root.check(root.find(root.form, "status-claude").text === "Max", "a working provider names its plan")
         root.check(root.find(root.form, "status-codex").text === "Sign-in expired", "an expired sign-in is named beside its fix")
         var setupCommand = ""
         var takeSetup = function (entry, action) { setupCommand = action.command }
@@ -490,8 +490,8 @@ ShellRoot {
     return payload
   }
 
-  // 1.9 Costs tab, data -> what is drawn: delta chip, heatmap, breakdown dimensions, isolation that
-  // rescales, bars that keep their delegates across period changes, and the live omp line.
+  // 1.9 Costs tab, data -> what is drawn: the change, heatmap, breakdown dimensions, isolation that
+  // rescales, bars that keep their delegates across period changes, and live omp requests.
   Timer {
     interval: 50
     running: !root.costsDone
@@ -502,13 +502,15 @@ ShellRoot {
         root.check(chart.chartMaximum > 0 && root.find(root.costs, "costSummaryValue").text === "$12.34", "the week renders its total")
         var delta = root.find(root.costs, "costDelta")
         root.check(delta.visible && delta.text === "▲ 18% vs previous 7 days", "the total shows its change on the previous week: " + delta.text)
-        root.check(root.costs.sourceSummary === "Local transcripts + T3 on Lab · live", "the footer names the sources: " + root.costs.sourceSummary)
-        root.check(root.find(root.costs, "costCacheLine").visible && root.costs.cache.text === "81% read from cache · saved $21.50",
-          "the cache line reads the totals")
+        root.check(root.find(root.costs, "costSummaryLine").text.indexOf("At API prices, not what you pay") === 0,
+          "the total says it is an estimate, not a bill: " + root.find(root.costs, "costSummaryLine").text)
+        root.check(root.costs.sourceSummary === "This computer + T3 on Lab · live", "the footer names the sources: " + root.costs.sourceSummary)
+        root.check(root.find(root.costs, "costCacheLine").visible && root.costs.cache.percent === "81%"
+          && root.find(root.costs, "costCacheSaved").text === "saved $21.50", "the cache line reads the totals")
         var noPrevious = JSON.parse(JSON.stringify(root.rich))
         noPrevious.previous = null
         root.costs.payload = noPrevious
-        root.check(!delta.visible, "no previous window, no delta chip")
+        root.check(!delta.visible, "no previous window, no change")
         root.costs.payload = root.rich
         root.costs.metric = "tokens"
         root.check(delta.visible && delta.text === "▲ 10% vs previous 7 days", "the delta follows the metric: " + delta.text)
@@ -532,19 +534,9 @@ ShellRoot {
         root.check(readout.text === "Tue 15:00 · $4.20 · 63 requests", "hovering a cell reads it out: " + readout.text)
         when.hoveredCell = -1
         root.check(readout.text.indexOf("Busiest: Tue 15:00") === 0, "without hover the line names the busiest hour: " + readout.text)
-        var heatHint = root.find(root.costs, "hint-heatmap")
-        root.check(!heatHint.visible, "the heatmap's explanation waits for the panel to ask")
-        var dismissedHints = []
-        root.costs.hintDismissed.connect(function(hintId) { dismissedHints.push(hintId) })
-        root.costs.heatmapHintShown = true
-        root.check(heatHint.visible && root.find(heatHint, "hintText").text.indexOf("When you spend") === 0,
-          "the first time, one line explains the heatmap")
-        root.find(heatHint, "hintDismiss").clicked()
-        root.check(dismissedHints.join() === "heatmap", "Got it asks the panel to dismiss it")
-        root.costs.heatmapHintShown = false
 
         var dimensions = root.find(root.costs, "costBreakdownMode")
-        root.check(dimensions.visible && dimensions.options.length === 3, "Model, Project and Agent are offered")
+        root.check(dimensions.visible && dimensions.options.length === 3, "Models, Projects and Agents are offered")
         root.check(root.find(root.costs, "costModel-0").name === "claude-opus-4-6", "models rank by cost")
         dimensions.changed("project")
         root.check(root.find(root.costs, "costModel-0") === null && root.find(root.costs, "costProject-0").name === "web-shop"
@@ -561,13 +553,14 @@ ShellRoot {
       } else if (root.costsPhase === 1 && ++root.costsWait > 14) {
         root.check(Math.abs(chart.maxSegmentHeight("codex") - chart.plotHeight) < 0.5 && chart.maxSegmentHeight("claude") === 0,
           "isolating a provider rescales the chart to it: " + chart.maxSegmentHeight("codex") + " of " + chart.plotHeight)
-        root.check(root.find(root.costs, "costProviderHint").text === "OpenAI Codex only · click again for all", "the header says how to go back")
+        root.check(root.find(root.costs, "costShowAll").opacity === 1, "the header offers the way back")
         root.find(root.costs, "costProviders").isolateRequested("codex")
         root.costsPhase++
         root.costsWait = 0
       } else if (root.costsPhase === 2 && ++root.costsWait > 14) {
         root.check(chart.maxSegmentHeight("claude") > 0 && chart.maxSegmentHeight("codex") < chart.plotHeight - 0.5,
-          "clicking again shows every provider")
+          "asking for the same provider again shows every provider")
+        root.check(root.find(root.costs, "costShowAll").opacity === 0, "and the way back goes with it")
         root.keptBars = [chart.barItem("d2030-01-09"), chart.barItem("d2030-01-15")]
         var refreshed = JSON.parse(JSON.stringify(root.rich))
         refreshed.periods[6].providers[0].costUsd = 1.3
@@ -592,9 +585,8 @@ ShellRoot {
         fakeActivity.add({ type: "request", provider: "claude", model: "claude-opus-4-6", costUsd: 0.42, tokens: 1200,
           subagent: false, at: scan + 60 })
         fakeActivity.add({ type: "request", provider: "claude", costUsd: 5, tokens: 10, subagent: false, at: scan - 60 })
-        root.check(root.find(root.costs, "costLiveLine").shown && root.find(root.costs, "costLiveLine").active
-          && root.find(root.costs, "costLiveText").text === "Live from omp · +$0.42 since the last scan",
-          "a live omp request shows on the live line: " + root.find(root.costs, "costLiveText").text)
+        root.check(root.costs.summaryDetail().indexOf("$0.42 since the last scan") > 0,
+          "the total's tooltip says what live omp requests added: " + root.costs.summaryDetail())
         root.check(root.find(root.costs, "costSummaryValue").text === "$12.76", "the total includes requests after the scan, not before it")
         root.check(Math.abs(chart.buckets[6].raw.claude - 1.52) < 0.000001, "today's bar grows with the request")
         // A scan that started before the request but landed after it does not hold it: the request still counts.
@@ -605,16 +597,15 @@ ShellRoot {
         var next = JSON.parse(JSON.stringify(root.rich))
         next.generatedAt = new Date((scan + 120) * 1000).toISOString()
         root.costs.payload = next
-        var liveLine = root.find(root.costs, "costLiveLine")
-        root.check(liveLine.shown && !liveLine.active && root.find(root.costs, "costLiveText").text === "Live from omp"
-          && root.find(root.costs, "costSummaryValue").text === "$12.34",
-          "the next scan takes over from the live figures, and the live line keeps its place")
+        root.check(root.costs.summaryDetail().indexOf("since the last scan") < 0
+          && root.find(root.costs, "costSummaryValue").text === "$12.34" && / · live$/.test(root.costs.sourceSummary),
+          "the next scan takes over from the live figures, and the footer still says it is live")
         var remoteOnly = JSON.parse(JSON.stringify(next))
         remoteOnly.sources = remoteOnly.sources.filter(function(source) { return source.id !== "local-omp" })
         fakeActivity.add({ type: "request", provider: "claude", costUsd: 0.5, tokens: 10, subagent: false, at: scan + 180 })
         root.costs.payload = remoteOnly
-        root.check(root.find(root.costs, "costSummaryValue").text === "$12.34" && !liveLine.shown,
-          "without this computer's omp sessions in the scan, live requests add nothing and there is no live line")
+        root.check(root.find(root.costs, "costSummaryValue").text === "$12.34" && root.costs.sourceSummary.indexOf("live") < 0,
+          "without this computer's omp sessions in the scan, live requests add nothing and nothing says live")
         root.costsDone = true
       }
     }

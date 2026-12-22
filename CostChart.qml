@@ -489,7 +489,7 @@ Item {
 
         PlainText {
           visible: !!readout.bucket && readout.bucket.gap
-          text: "History unavailable"
+          text: "No history"
           color: Qt.darker(Commons.Color.tooltip.text, 1.25)
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption

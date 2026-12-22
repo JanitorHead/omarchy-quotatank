@@ -162,16 +162,16 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
   const viaOmp = claude({ resetCreditsUsable: true }, { origin: "omp" });
   assert.equal(context.accountResetShown(viaOmp), true);
   assert.deepEqual([context.accountResetActionable(viaOmp), context.accountResetNote(viaOmp)],
-    [false, "Apply it in omp: omp usage reset."], "omp keeps that sign-in");
+    [false, "Apply in omp: omp usage reset"], "omp keeps that sign-in");
   const joined = claude({ resetCreditsUsable: true }, { origin: "claude", origins: ["claude", "omp"] });
   assert.deepEqual([context.accountResetActionable(joined), context.accountResetNote(joined)],
-    [false, "Apply it in omp: omp usage reset."], "omp's figures stand in for the status line's, so its resets are omp's");
+    [false, "Apply in omp: omp usage reset"], "omp's figures stand in for the status line's, so its resets are omp's");
   const native = claude({ resetCreditsUsable: true });
   assert.deepEqual([context.accountResetActionable(native), context.accountResetNote(native)],
-    [false, "Apply it in Claude Code."]);
+    [false, "Apply in Claude Code."]);
   assert.equal(context.accountResetShown(resetAccount), true, "Codex resets show when read natively too");
   assert.equal(context.accountResetActionable(resetAccount), false, "Codex resets are applied through CLIProxyAPI");
-  assert.equal(context.accountResetNote(resetAccount), "Codex resets are applied through CLIProxyAPI.");
+  assert.equal(context.accountResetNote(resetAccount), "Apply through CLIProxyAPI.");
   const throughProxy = { ...resetAccount, proxy: { id: "p-00000001", name: "CLIProxyAPI" } };
   assert.equal(context.accountResetActionable(throughProxy), true);
   assert.equal(context.accountResetActionable({ ...resetAccount, standIn: { id: "p-00000001", name: "CLIProxyAPI" } }), true,
@@ -181,8 +181,8 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
   assert.equal(context.accountResetActionable({ ...throughProxy, id: "claude" }), false, "the proxy never applies a Claude reset");
   const devbox = { id: "c-00000001", name: "devbox" };
   assert.deepEqual([context.accountResetActionable({ ...throughProxy, computer: devbox }),
-    context.accountResetNote({ ...throughProxy, computer: devbox })], [false, "Its sign-in is on devbox: apply it there."]);
-  assert.equal(context.accountResetNote({ ...viaOmp, computer: devbox }), "Apply it in omp on devbox: omp usage reset.");
+    context.accountResetNote({ ...throughProxy, computer: devbox })], [false, "Apply on devbox, where it is signed in."]);
+  assert.equal(context.accountResetNote({ ...viaOmp, computer: devbox }), "Apply in omp on devbox: omp usage reset");
   assert.equal(context.creditsHaveFunds(native.credits), false);
   assert.equal(context.creditsHaveFunds({ used: 4, limit: 50, resetCreditsAvailable: 1 }), true);
 }
@@ -215,9 +215,9 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
   assert.equal(context.claudeStatusLineState(provider("claude", 40), hook, now), null, "no sign-in to report on");
   const reported = state({ ...absent, present: true, command: "python3 '" + hook + "'", added: true,
     reportedAt: "2030-01-15T11:18:00Z" });
-  assert.deepEqual([reported.text, reported.tone, reported.setting], ["In Claude Code's status line · last report 42 min ago", "ok", ""]);
+  assert.deepEqual([reported.text, reported.tone, reported.setting], ["Claude Code reported 42 min ago", "ok", ""]);
   assert.equal(state({ ...absent, present: true, command: "python3 x/claude-statusline.py", added: true }).text,
-    "In Claude Code's status line. Open Claude Code and send a message.");
+    "Waiting for Claude Code: open it and send a message.");
   const missing = state(absent);
   assert.deepEqual([missing.text, missing.tone], ["Not in Claude Code's status line", "off"]);
   assert.equal(missing.hint, "Claude Code reports a subscription's limits only to its status line. Save this as ~/.claude/settings.json.");
@@ -244,36 +244,36 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
   const fableCredits = { resetCreditsAvailable: 2, resetCreditsUsableNow: 1, resetCreditsLater: 1,
     resetCreditsLaterGroups: [{ count: 1, clears: ["Fable weekly"], expiresAt: fableExpiry }],
     resetCreditsUsableExpiresAt: fableExpiry, resetCreditsClears: ["Fable weekly"], resetCreditsUsable: true };
-  const fableTooltip = "1 reset usable now, for the Fable weekly limit, expires 9 Mar 2030 · 1 reset later, for the Fable weekly limit, expires 9 Mar 2030";
+  const fableTooltip = "2 banked resets\n1 usable now · Fable weekly · expires 9 Mar 2030\n1 later · Fable weekly · expires 9 Mar 2030";
   // Claude's resets reach a row only through omp.
   const badgeAccount = (credits, windows, extra) => ({ ...provider("claude", 40), origin: "omp", credits: { ...fableCredits, ...credits }, windows, ...extra });
   // accountResetBadge takes the clock as an argument: the tests pass a fixed time, not the wall clock.
   const badgeNow = 1000000;
   const fable = badgeAccount({}, [fableWindow(88), weeklyWindow(60)]);
   assert.deepEqual(plain(context.accountResetBadge(fable, 25, badgeNow)),
-    { label: "1 Fable", tooltip: fableTooltip + " · Apply it in omp: omp usage reset.", dim: true, actionable: false });
+    { label: "1 Fable", tooltip: fableTooltip + "\nApply in omp: omp usage reset", dim: true, actionable: false });
   assert.equal(context.accountResetBadge(badgeAccount({}, [fableWindow(25)]), 25, badgeNow).dim, false, "at the warning threshold: not dimmed");
   assert.equal(context.accountResetBadge(badgeAccount({}, [fableWindow(10)]), 25, badgeNow).dim, false, "critical: not dimmed");
   const claudeFable = { id: "fable-1m-an-intentionally-long-model-label-weekly", label: "Fable 1M - an intentionally long model label weekly", remaining: 88 };
   assert.equal(context.accountResetBadge(badgeAccount({}, [claudeFable]), 25, badgeNow).dim, true, "Claude names the Fable meter after its model, and it is still the Fable weekly limit");
   assert.equal(context.accountResetBadge(badgeAccount({}, []), 25, badgeNow).dim, false, "no measured limit to compare");
   assert.equal(context.accountResetBadge(badgeAccount({ resetCreditsLater: 0, resetCreditsLaterGroups: [], resetCreditsAvailable: 1 }, [fableWindow(88)]), 25, badgeNow).tooltip,
-    "1 reset usable now, for the Fable weekly limit, expires 9 Mar 2030 · Apply it in omp: omp usage reset.", "no later line when none wait");
+    "1 banked reset\n1 usable now · Fable weekly · expires 9 Mar 2030\nApply in omp: omp usage reset", "no later line when none wait");
   // A full reset usable now and two Fable-only resets waiting: each line names what it clears and when it expires.
   // Local noon on these days: the same calendar day in every time zone.
   const dec10 = new Date(2030, 11, 10, 12).getTime() / 1000;
   const mar9 = new Date(2031, 2, 9, 12).getTime() / 1000;
   const mixed = badgeAccount({ resetCreditsAvailable: 3, resetCreditsLater: 2, resetCreditsClears: ["weekly", "Fable weekly"],
     resetCreditsUsableExpiresAt: dec10, resetCreditsLaterGroups: [{ count: 2, clears: ["Fable weekly"], expiresAt: mar9 }] }, [weeklyWindow(60)]);
-  assert.deepEqual(plain(context.accountResetLines(mixed, 1920974400)), ["1 reset usable now, for the weekly and Fable weekly limits, expires 10 Dec",
-    "2 resets later, for the Fable weekly limit, expire 9 Mar 2031"]);
+  assert.deepEqual(plain(context.accountResetLines(mixed, 1920974400)), ["1 usable now · weekly and Fable weekly · expires 10 Dec",
+    "2 later · Fable weekly · expire 9 Mar 2031"]);
   assert.equal(context.accountResetBadge(mixed, 25, 1920974400).label, "1 reset", "a reset that clears more than Fable is not a Fable reset");
   const newYear2030 = 1893499200;
   assert.deepEqual(plain(context.accountResetLines(badgeAccount({ resetCreditsLaterGroups: undefined }, []), newYear2030)),
-    ["1 reset usable now, for the Fable weekly limit, expires 9 Mar", "1 reset later"],
+    ["1 usable now · Fable weekly · expires 9 Mar", "1 later"],
     "a reading without groups (an older reader elsewhere) still counts what waits");
   assert.deepEqual(plain(context.accountResetLines(badgeAccount({ resetCreditsLater: 3 }, []), newYear2030)).slice(1),
-    ["1 reset later, for the Fable weekly limit, expires 9 Mar", "2 resets more later"], "waiting resets the groups miss are still counted");
+    ["1 later · Fable weekly · expires 9 Mar", "2 more later"], "waiting resets the groups miss are still counted");
   assert.deepEqual(plain(context.accountResetLines({ ...provider("codex", 55), credits: { resetCreditsAvailable: 2 } }, 1920974400)), [],
     "Codex has no usable-now split");
   const viaOmp = badgeAccount({}, [fableWindow(88)], { origin: "claude", origins: ["claude", "omp"] });
@@ -292,23 +292,23 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
     "list-like windows still dim the limit they clear");
   const elsewhere = badgeAccount({}, [fableWindow(88)], { computer: { id: "c-00000001", name: "devbox" } });
   assert.equal(context.accountResetBadge(elsewhere, 25, badgeNow).actionable, false, "another computer's sign-in is not applied here");
-  assert.equal(context.accountResetBadge(viaOmp, 25, badgeNow).tooltip, fableTooltip + " · Apply it in omp: omp usage reset.",
+  assert.equal(context.accountResetBadge(viaOmp, 25, badgeNow).tooltip, fableTooltip + "\nApply in omp: omp usage reset",
     "a badge that is not applied here says where it is applied");
-  assert.equal(context.accountResetBadge(elsewhere, 25, badgeNow).tooltip, fableTooltip + " · Apply it in omp on devbox: omp usage reset.",
+  assert.equal(context.accountResetBadge(elsewhere, 25, badgeNow).tooltip, fableTooltip + "\nApply in omp on devbox: omp usage reset",
     "another computer's badge names the computer that holds the sign-in");
   assert.equal(context.accountResetBadge(badgeAccount({ resetCreditsUsable: false, resetCreditsReason: "limit" }, [fableWindow(88)]), 25, badgeNow).actionable, false);
   const session = { resetCreditsUsableNow: 1, resetCreditsLater: 0, resetCreditsUsableExpiresAt: fableExpiry,
     resetCreditsClears: ["5-hour"], resetCreditsUsable: true };
   const sessionAccount = (windows) => ({ ...provider("claude", 40), origin: "omp", credits: { resetCreditsAvailable: 1, ...session }, windows });
   assert.deepEqual(plain(context.accountResetBadge(sessionAccount([{ id: "session", label: "5-hour limit", remaining: 80 }]), 25, badgeNow)),
-    { label: "1 reset", tooltip: "1 reset usable now, for the 5-hour limit, expires 9 Mar 2030 · Apply it in omp: omp usage reset.",
+    { label: "1 reset", tooltip: "1 banked reset\n1 usable now · 5-hour · expires 9 Mar 2030\nApply in omp: omp usage reset",
       dim: true, actionable: false });
   const codex = { ...provider("codex", 55), accountId: "reset-account", credits: { resetCreditsAvailable: 2 },
     proxy: { id: "p-00000001", name: "CLIProxyAPI" } };
   assert.deepEqual(plain(context.accountResetBadge(codex, 25, badgeNow)), { label: "2 resets", tooltip: "2 banked resets", dim: false, actionable: true },
     "Codex has no usable-now split: its count shows");
   assert.deepEqual(plain(context.accountResetBadge(resetAccount, 25, badgeNow)),
-    { label: "2 resets", tooltip: "2 banked resets · Codex resets are applied through CLIProxyAPI.", dim: false, actionable: false },
+    { label: "2 resets", tooltip: "2 banked resets\nApply through CLIProxyAPI.", dim: false, actionable: false },
     "a native Codex row shows its count; CLIProxyAPI applies it");
   assert.equal(context.accountResetBadge(badgeAccount({ resetCreditsUsableNow: 0 }, []), 25, badgeNow), null, "later resets alone show no badge");
   assert.equal(context.accountResetBadge({ ...codex, credits: { resetCreditsAvailable: 0 } }, 25, badgeNow), null);
@@ -910,7 +910,7 @@ assert.equal(context.setQuotaMode(modes, "claude", "default"), "{}", "default re
 assert.equal(context.setQuotaMode(modes, "claude", "bogus"), modes, "unknown values change nothing");
 assert.deepEqual(Object.keys(context.parseQuotaModes('{"claude":"Remaining","kimi":"nope","x":1}')), ["claude"], "only canonical values are kept");
 assert.equal(context.quotaModeFor("not json", "claude", "Remaining"), "Remaining", "unreadable overrides fall back to the global choice");
-assert.equal(context.quotaModeLabel("Remaining"), "Left (%)");
+assert.equal(context.quotaModeLabel("Remaining"), "Left");
 console.log("Per-provider quota modes: passed");
 
 // Provider order: listed ids first, the rest after in their natural order; moves keep the full list.
@@ -1030,22 +1030,24 @@ assert.equal(context.foundProviders(["poe", "gemini", "claude"], ["claude"], ["p
 
 // The status line under a monitored provider: what the last check found and what to do.
 const statusOf = (id, reading, hasKey = false, checking = false) => context.providerStatus(context.localProvider(id), reading, hasKey, checking);
-assert.equal(statusOf("claude", { status: "ok", plan: "Max" }).text, "Connected · Max");
-assert.equal(statusOf("claude", { status: "ok", plan: "" }).text, "Connected");
+assert.equal(statusOf("claude", { status: "ok", plan: "Max" }).text, "Max");
+assert.equal(statusOf("claude", { status: "ok", plan: "" }).text, "", "a working provider needs no word");
 assert.equal(statusOf("claude", { status: "ok" }).tone, "ok");
+assert.equal(statusOf("deepseek", { status: "ok", plan: "API key" }).text, "", "a key provider's own row already says API key");
+assert.equal(statusOf("opencode", { status: "ok", plan: "OpenCode Go" }).text, "", "a plan named like its provider is not repeated");
 assert.deepEqual([statusOf("claude", { status: "error", errorKind: "statusline", plan: "Claude Max" }).text,
   statusOf("claude", { status: "error", errorKind: "statusline", plan: "Claude Max" }).tone], ["Signed in · Claude Max", "muted"],
   "a sign-in waiting for its status line is not an error: the Claude Code card says what to add");
-assert.equal(statusOf("gemini", { status: "error", errorKind: "no_credentials" }).text, "Not signed in — " + context.localProvider("gemini").signIn);
+assert.equal(statusOf("gemini", { status: "error", errorKind: "no_credentials" }).text, "Not signed in. " + context.localProvider("gemini").signIn);
 assert.equal(statusOf("gemini", { status: "error", errorKind: "no_credentials" }).tone, "muted", "not signed in is not an error");
 assert.equal(statusOf("openrouter", { status: "error", errorKind: "no_credentials" }).text, "No key saved");
 assert.equal(statusOf("openrouter", { status: "error", errorKind: "no_credentials" }, true, true).text, "Checking…",
   "a reading from before the key was saved is not shown as missing");
-assert.equal(statusOf("claude", { status: "error", errorKind: "expired" }).text, "Sign-in expired — " + context.localProvider("claude").signIn);
+assert.equal(statusOf("claude", { status: "error", errorKind: "expired" }).text, "Sign-in expired. " + context.localProvider("claude").signIn);
 assert.equal(statusOf("claude", { status: "error", errorKind: "expired" }).tone, "error");
 assert.equal(statusOf("deepseek", { status: "error", errorKind: "expired" }).text, "Key rejected");
 assert.equal(statusOf("amp", { status: "error", errorKind: "expired" }, true).text, "Key rejected", "a saved key is what was rejected");
-assert.equal(statusOf("amp", { status: "error", errorKind: "expired" }).text, "Sign-in expired — " + context.localProvider("amp").signIn);
+assert.equal(statusOf("amp", { status: "error", errorKind: "expired" }).text, "Sign-in expired. " + context.localProvider("amp").signIn);
 assert.equal(statusOf("poe", { status: "error", errorKind: "timeout", message: "The provider did not answer in time." }).text,
   "The provider did not answer in time.", "other failures show the backend's short message");
 assert.equal(statusOf("poe", { status: "error", errorKind: "rate_limited" }).text, "Rate limited");
@@ -1088,8 +1090,8 @@ assert.deepEqual([...context.secretPaths({ poeKeyFile: "/k/poe.key", extraKeys: 
     { id: "p-1a2b3c4d", kind: "proxy", url: "https://proxy.example", keyFile: "/k/proxy.key", keeperUrl: "", keeperPasswordFile: "/k/keeper.key" },
     { id: "t3-1", kind: "t3", name: "Home", url: "https://t3.example", tokenFile: "/k/t3.key" }]) })].sort(),
   ["/k/keeper.key", "/k/poe.key", "/k/proxy.key", "/k/t3.key", "/private/a.key", "/private/b.key"]);
-assert.equal(context.keyHint(context.localProvider("openrouter")), "OPENROUTER_API_KEY in the environment takes precedence.");
-assert.equal(context.keyHint(context.localProvider("amp")), "Optional: used instead of the sign-in. AMP_API_KEY in the environment takes precedence.");
+assert.equal(context.keyHint(context.localProvider("openrouter")), "OPENROUTER_API_KEY, if set, is used first.");
+assert.equal(context.keyHint(context.localProvider("amp")), "Optional: used instead of the sign-in. AMP_API_KEY, if set, is used first.");
 assert.equal(context.filterProviders(context.LOCAL_PROVIDERS, " DEEP ").map((entry) => entry.id).join(","), "deepseek,deepinfra");
 assert.equal(context.filterProviders(context.LOCAL_PROVIDERS, "copilot").map((entry) => entry.id).join(","), "copilot");
 assert.equal(context.filterProviders(context.LOCAL_PROVIDERS, "").length, registryIds.length);
@@ -1179,16 +1181,16 @@ console.log("Provider setup: passed");
     ],
     agents: [{ id: "subagent", costUsd: 2, totalTokens: 100, records: 4 }, { id: "main", costUsd: 6, totalTokens: 50, records: 9 }]
   };
-  assert.equal(context.costBreakdownModes(dimensions).map(mode => mode.label).join(","), "Model,Project,Agent");
+  assert.equal(context.costBreakdownModes(dimensions).map(mode => mode.label).join(","), "Models,Projects,Agents");
   assert.equal(context.costBreakdownModes({ models: [], projects: [] }).map(mode => mode.value).join(","), "model",
     "Project and Agent appear only when the payload has them");
   const models = context.costBreakdownRows(dimensions, "model", "cost");
   assert.equal(models.map(row => row.name).join(","), "claude-opus-4-6,gpt-5.6-sol,kimi-k2,kimi-k2", "largest cost first, unpriced last");
   assert.equal(models.map(row => row.context).join("|"),
-    "Claude · custom prices|Codex · base rates|Kimi · pricing unavailable|Kimi · pricing unavailable",
-    "model rows keep their pricing notes beside the provider's short name");
+    "Claude · custom prices|Codex|Kimi · no price|Kimi · no price",
+    "a model row notes only a price that is not the usual one, beside the provider's short name");
   assert.equal(context.costBreakdownRows({ models: [{ provider: "lab", providerName: "Lab server", model: "m", costUsd: 1, basePricedRecords: 1 }] },
-    "model", "cost")[0].context, "Lab server · base rates", "a source outside the registry keeps its own name");
+    "model", "cost")[0].context, "Lab server", "a source outside the registry keeps its own name");
   assert.equal(new Set(models.map(row => row.key)).size, 4, "repeated models still get unique keys");
   assert.equal(models[0].fraction, 1);
   assert.equal(models[1].fraction.toFixed(4), (4.84 / 7.5).toFixed(4));
@@ -1223,21 +1225,22 @@ console.log("Provider setup: passed");
   assert.equal(context.costHeatmapGrid({ days, cost: heatmap.cost.map((row, d) => (d === 2 ? row.slice(1) : row)), records: heatmap.records }, "cost"), null);
   assert.equal(context.costHeatmapGrid(null, "cost"), null);
 
-  assert.equal(context.costCacheSummary({ cachedInputTokens: 4200000, uncachedInputTokens: 850000, cacheCreationTokens: 120000,
-    cacheSavingsUsd: 21.5 }).text, "81% read from cache · saved $21.50");
-  assert.equal(context.costCacheSummary({ cachedInputTokens: 999999, uncachedInputTokens: 1 }).text, "99% read from cache",
-    "a remainder never rounds up to all of it");
+  const cached = context.costCacheSummary({ cachedInputTokens: 4200000, uncachedInputTokens: 850000, cacheCreationTokens: 120000,
+    cacheSavingsUsd: 21.5 });
+  assert.deepEqual([cached.percent, cached.saved], ["81%", "saved $21.50"]);
+  const nearlyAll = context.costCacheSummary({ cachedInputTokens: 999999, uncachedInputTokens: 1 });
+  assert.deepEqual([nearlyAll.percent, nearlyAll.saved], ["99%", ""], "a remainder never rounds up to all of it");
   assert.equal(context.costCacheSummary({ cachedInputTokens: 0, uncachedInputTokens: 10 }), null);
   assert.equal(context.costCacheSummary({}), null);
 
   const local = [{ id: "local-claude", kind: "local", included: true }, { id: "local-omp", kind: "local", provider: "omp", included: true }];
-  assert.equal(context.costSourceSummary(local, true), "Local transcripts · live");
+  assert.equal(context.costSourceSummary(local, true), "This computer · live");
   assert.equal(context.costSourceSummary([{ id: "lab-claude", kind: "t3", name: "Lab · Claude", included: true },
     { id: "lab-codex", kind: "t3", name: "Lab · Codex", included: true }, { id: "x", kind: "t3", name: "Off", included: false }], false),
     "T3 on Lab", "a server counts once, excluded ones not at all");
   assert.equal(context.costSourceSummary([], true), "", "nothing to name, nothing to call live");
   assert.equal(context.costSourceSummary(local.concat(["A", "B", "C"].map(name => ({ id: name, kind: "t3", name, included: true }))), false),
-    "Local transcripts + 3 more sources");
+    "This computer + 3 more sources");
   assert.ok(context.costScanHasOmp(local));
   assert.ok(!context.costScanHasOmp([{ id: "local-omp", kind: "local", provider: "omp", included: false }]));
 
@@ -1323,12 +1326,6 @@ console.log("Provider setup: passed");
   assert.equal(migrate({ refreshIntervalSec: 600 }).changes.setupDone, true, "settings carried over skip setup");
   assert.equal(context.setupWanted({ refreshIntervalSec: 600 }), false, "no setupDone is a setup already done");
   assert.equal(migrate({ setupDone: false }).changes.setupDone, undefined, "a pending setup stays pending");
-  assert.equal(context.hintShown({}, "runway"), true);
-  const dismissed = context.hintsDismissing({ hintsDismissed: '["heatmap","nope"]' }, "runway");
-  assert.deepEqual(JSON.parse(dismissed), ["heatmap", "runway"], "dismissing keeps the others and drops unknown ids");
-  assert.equal(context.hintShown({ hintsDismissed: dismissed }, "runway"), false);
-  assert.equal(context.hintShown({ hintsDismissed: dismissed }, "accounts"), true);
-  assert.equal(context.hintShown({ hintsDismissed: "not json" }, "forecast"), true, "a broken list shows every hint");
   const moved = migrate({ usageSource: "cliproxy", cliproxyUrl: "https://proxy.example", cliproxyKeyFile: "/k/proxy.key",
     costKeeperUrl: "https://proxy.example/keeper", costKeeperPasswordFile: "/k/keeper.key", ompStatsUrl: "http://devbox:3847",
     ompGatewayUrl: "", ompGatewayKeyFile: "", refreshIntervalSec: 600,
@@ -1415,7 +1412,7 @@ console.log("Provider setup: passed");
     { id: "harnesses", ok: true, text: "Installed there, not read: Codex" }] }).lines.map((line) => line.tone), ["ok", "info"]);
   const remoteOmp = { id: "claude", accountId: "c-00000001/omp-0123456789ab", origin: "omp", computer: { id: "c-00000001", name: "devbox" },
     status: "ok", windows: [], credits: { resetCreditsAvailable: 1, resetCreditsUsable: true } };
-  assert.equal(context.accountResetNote(remoteOmp), "Apply it in omp on devbox: omp usage reset.", "an omp sign-in on devbox is applied there");
+  assert.equal(context.accountResetNote(remoteOmp), "Apply in omp on devbox: omp usage reset", "an omp sign-in on devbox is applied there");
 
   // Readings from another computer.
   const remoteAccount = { id: "claude", accountId: "c-00000001/main", status: "ok", computer: { id: "c-00000001", name: "devbox" },
@@ -1440,7 +1437,7 @@ console.log("Provider setup: passed");
   assert.equal(context.accountLiveAt({ id: "claude", accountId: "main", liveIds: ["c-00000001/omp-0123456789ab"] },
     { "claude@c-00000001/omp-0123456789ab": 1800000000 }), 1800000000, "a request on devbox counts for the same account here");
   assert.equal(context.costSourceSummary([{ kind: "local", included: true }, { kind: "computer", name: "devbox", status: "stale", included: true }], false),
-    "Local transcripts + devbox (last known)");
+    "This computer + devbox (last known)");
   console.log("Sources: passed");
 }
 
@@ -1919,9 +1916,9 @@ console.log("omp settings, live feed and account modes: passed");
   assert.equal(context.accountRunway({ id: "kimi", status: "ok", windows: [week(40)] }, "single", [], NOW, []), null,
     "no short window, no runway");
   const runwayPool = { id: "claude", status: "ok", accounts: [login("work", [week(45)]), login("personal", [week(45)]), login("ultra", [quiet(10)])] };
-  assert.equal(context.poolLine(runwayPool, { windowSeconds: WEEK }), "Pool: 55% left this week · 2 accounts");
+  assert.equal(context.poolLine(runwayPool, { windowSeconds: WEEK }), "55% left this week across 2 accounts");
   const failedPool = { id: "claude", status: "ok", accounts: [login("work", [week(45)]), { accountId: "broken", status: "error", windows: [] }] };
-  assert.equal(context.poolLine(failedPool, { windowSeconds: WEEK }), "Pool: 55% left this week · 1 of 2 accounts",
+  assert.equal(context.poolLine(failedPool, { windowSeconds: WEEK }), "55% left this week across 1 of 2 accounts",
     "an account that failed without a reading is in the pool but not counted, so the line says so");
   assert.equal(context.poolLine({ id: "claude", status: "ok", accounts: [login("work", [week(45)])] }, { windowSeconds: SESSION }), "",
     "no account carries the 5-hour window, so no pool line");
@@ -2130,18 +2127,18 @@ console.log("1.9 QmlLimits accounts, forecast and runway: passed");
   const clockOf = (t) => "at " + t
   const leftoverAtReset = context.windowLeftover(weekly, null, NOW)
   assert.equal(context.forecastText(context.windowForecast(weekly, NOW), "Used", clockOf, leftoverAtReset).text,
-    "20% left over at reset · use 17%/day to spend it", "the verdict at the reset");
+    "20% left over · use 17%/day", "the verdict at the reset");
   const endingSoon = { subscription: { endsAt: NOW + 2 * DAY, endsOn: "1970-01-13", source: "manual", ended: false } }
   const leftoverAtEnd = context.windowLeftover(weekly, endingSoon, NOW)
   assert.equal(leftoverAtEnd.deadline, "end", "the subscription end comes first");
   assert.match(context.forecastText(context.windowForecast(weekly, NOW), "Used", clockOf, leftoverAtEnd).text,
-    /^\d+% left over at subscription end · use 30%\/day to spend it$/, "the verdict at the subscription end");
+    /^\d+% left over when it ends · use 30%\/day$/, "the verdict at the subscription end");
   assert.equal(context.forecastText(context.windowForecast(weekly, NOW), "Used", clockOf).text, "lasts until reset",
     "no leftover, the verdict stays as it was");
   // A window nobody has used yet leaves its whole share over, the same as the row's leftover.
   const unusedWeek = { used: 0, windowSeconds: WEEK, resetsAt: NOW + WEEK / 2, samples: holding(weekStart, NOW, 0) };
   assert.equal(context.forecastText(context.windowForecast(unusedWeek, NOW), "Used", clockOf, context.windowLeftover(unusedWeek, null, NOW)).text,
-    "100% left over at reset · use 29%/day to spend it", "an unused window states its leftover, not 'not used yet'");
+    "100% left over · use 29%/day", "an unused window states its leftover, not 'not used yet'");
   // The JSON export carries the end date beside subscriptionEnded, on each account and on the provider.
   const exportOf = (raw) => JSON.parse(context.exportSnapshot(context.withSubscriptionEnds([provider], raw, epoch("2030-06-01")),
     epoch("2030-06-01"), false)).providers[0];
@@ -2268,13 +2265,15 @@ console.log("1.9 Leftover at the reset: passed");
   const items = asJson(context.comingUpItems(full, noon));
   assert.deepEqual(items.map((item) => item.kind), ["reset", "banked", "end"], "date order");
   assert.equal(items[0].at, noon + 3 * DAY, "the next reset is the earliest one");
-  assert.match(items[0].text, /^Weekly limit resets 15 Jan · \d+% left over$/, "the next reset carries its leftover");
-  assert.equal(items[1].text, "Banked reset expires 22 Jan");
-  assert.equal(items[2].text, "Subscription ends 10 Feb", "the end date is the manual day, not the instant");
+  assert.equal(items[0].day, "15 Jan");
+  assert.equal(items[0].text, "Weekly limit resets");
+  assert.deepEqual([items[1].day, items[1].text], ["22 Jan", "Banked reset expires"]);
+  assert.deepEqual([items[2].day, items[2].text], ["10 Feb", "Subscription ends"], "the end date is the manual day, not the instant");
+  assert.deepEqual(asJson(context.comingUpItems({ windows: [monthly, reset] }, noon)), [], "a reset alone is already on its limit");
   // A provider's end straight from the reader carries only the instant: 1 h 46 min before local noon on 11 Feb,
   // so it is listed on 11 Feb in every time zone.
   const providerEnd = asJson(context.comingUpItems({ ...full, subscription: { endsAt: noon + 30 * DAY - 6400, source: "provider" } }, noon));
-  assert.equal(providerEnd[2].text, "Subscription ends 11 Feb", "a provider end without a day is still listed");
+  assert.equal(providerEnd[2].day, "11 Feb", "a provider end without a day is still listed");
   const early = asJson(context.comingUpItems({ ...full, credits: { resetCreditsExpiresAt: noon + DAY } }, noon));
   assert.deepEqual(early.map((item) => item.kind), ["banked", "reset", "end"], "an earlier banked expiry comes first");
   const ended = { windows: [], subscription: { endsAt: noon + DAY, endsOn: "1970-01-02", source: "manual", ended: true } };
@@ -2282,19 +2281,17 @@ console.log("1.9 Leftover at the reset: passed");
   assert.equal(context.comingUpItems(null, noon).length, 0, "no account lists nothing");
   // A limit under a day (a 5-hour window) is not listed: it resets too often to name.
   const fiveHour = { id: "five", label: "5-hour limit", used: 10, remaining: 90, windowSeconds: 5 * 3600, resetsAt: noon + 3600, samples: [] };
-  assert.deepEqual(asJson(context.comingUpItems({ windows: [fiveHour] }, noon)), [], "a 5-hour reset is not listed");
+  assert.deepEqual(asJson(context.comingUpItems({ ...full, windows: [fiveHour] }, noon)).map((item) => item.kind), ["banked", "end"],
+    "a 5-hour reset is not listed");
   assert.equal(asJson(context.comingUpItems({ ...full, windows: [fiveHour, reset, monthly] }, noon))[0].at, noon + 3 * DAY,
     "the next reset is the next day-long one");
   // A reset that passed after the reading stays listed until the next reading; its leftover is the one at the live clock.
   const justPassed = { id: "weekly", label: "Weekly limit", used: 40, remaining: 60, windowSeconds: WEEK, resetsAt: noon + 60, samples: [] };
   const livePassed = noon + 120;
-  const stillListed = asJson(context.comingUpItems({ windows: [justPassed] }, livePassed, noon));
-  assert.equal(stillListed.length, 1, "a reset that passed after the reading stays listed");
-  const liveLeftover = context.windowLeftover(justPassed, { windows: [justPassed] }, livePassed);
-  const leftoverSuffix = liveLeftover ? " · " + Math.round(liveLeftover.percent) + "% left over" : ""
-  assert.ok(stillListed[0].text.startsWith("Weekly limit resets ") && stillListed[0].text.endsWith(leftoverSuffix),
-    "the leftover is the one at the live clock: " + stillListed[0].text)
-  assert.deepEqual(asJson(context.comingUpItems({ windows: [justPassed] }, livePassed, noon + 90)), [],
+  const passing = { ...full, windows: [justPassed] };
+  const stillListed = asJson(context.comingUpItems(passing, livePassed, noon));
+  assert.deepEqual(stillListed.map((item) => item.kind), ["reset", "banked", "end"], "a reset that passed after the reading stays listed");
+  assert.deepEqual(asJson(context.comingUpItems(passing, livePassed, noon + 90)).map((item) => item.kind), ["banked", "end"],
     "a reset that passed before the reading is not listed");
 }
 console.log("1.9 Coming up list: passed");
@@ -2658,7 +2655,7 @@ console.log("1.9 Coming up list: passed");
   assert.deepEqual(plain(idle.counted), [1], "the idle chip counts the next account, not the least headroom");
   console.log("1.10 omp's next account: passed");
 
-  // OMP ROUTING block (ticket 48): the line under the account rows names omp's next account and why.
+  // The omp routing block (ticket 48): the line under the account rows names omp's next account and why.
   const routed = (provider, extra = {}) => {
     const lines = context.accountState(provider, { modes: '{"claude":"together"}', nowSeconds: now,
       recentByAccount: {}, warningThreshold: 25, criticalThreshold: 10, extraKeys: "{}", hideEmails: true, ...extra }).routing;
@@ -2678,7 +2675,7 @@ console.log("1.9 Coming up list: passed");
     "Next session: Account 2 · only account with room.", "the next account is named by its row number");
   const endedUnnamed = unnamed("omp-aaaaaaaaaaaa", cool, { subscription: { endsAt: now - DAY, endsOn: "2020-01-01", source: "manual", ended: true } });
   assert.equal(routed(ompProvider([endedUnnamed, unnamed("omp-bbbbbbbbbbbb", cool)])).warning,
-    "Account 1's subscription ended, but omp still signs in with it: remove it in omp.", "the ended line names the row number");
+    "Account 1 has ended: remove it in omp.", "the ended line names the row number");
   // The account in use is named as rows name it: a routing line never adds " · in use".
   assert.equal(routed(ompProvider([ompAccount("Work", cool, { active: true })])).next,
     "Next session: Work · only account with room.", "the account in use has no in-use mark in its routing line");
@@ -2740,21 +2737,21 @@ console.log("1.9 Coming up list: passed");
   // says to remove it; the leftover names the next account, which omp spends it after.
   const endedWork = { ...ompAccount("Work", cool), subscription: { endsAt: now - DAY, endsOn: "2020-01-01", source: "manual", ended: true } };
   assert.equal(routed(ompProvider([endedWork, ompAccount("Personal", cool)])).warning,
-    "Work's subscription ended, but omp still signs in with it: remove it in omp.", "an ended omp account is named");
+    "Work has ended: remove it in omp.", "an ended omp account is named");
   assert.equal(routed(ompProvider([endedWork, ompAccount("Personal", cool)]), { modes: '{"claude":"single"}' }).warning, "",
-    "the ended line is omp-mode only, like the rest of the OMP ROUTING line");
+    "the ended line is omp-mode only, like the rest of omp's routing");
   const endingWeekly = { ...ompAccount("Work", [ompWin("session", 100, 3600, 18000), { ...ompWin("weekly", 40, WEEK / 2, WEEK), samples: [] }]),
     subscription: { endsAt: now + 2 * DAY, endsOn: "2030-01-01", source: "manual", ended: false } };
   assert.equal(routed(ompProvider([endingWeekly, ompAccount("Personal", cool)])).warning,
-    "Work ends 1 Jan 2030 with 37% left over: omp spends it only after Personal. Raise its priority in omp (auth.accountPolicies).",
+    "Work ends 1 Jan 2030 with 37% unused: prioritize it in omp.",
     "a runner-up with leftover at its subscription end is named");
   // Silent for a proxy pool (even with an ended omp account) and for a provider without omp accounts.
   const proxyWork = { ...endedWork, proxy: {} };
   assert.deepEqual(plain(routed(ompProvider([proxyWork, { ...ompAccount("Personal", cool), proxy: {} }]))), { next: "", switchPoint: "", warning: "" },
-    "a proxy pool gets no OMP ROUTING line");
+    "a proxy pool gets no routing line");
   const keyAccount = { id: "claude", accountId: "primary", label: "Primary", status: "ok", origin: "key", windows: cool, activity: {} };
   assert.deepEqual(plain(routed(ompProvider([keyAccount]))), { next: "", switchPoint: "", warning: "" },
-    "a provider without omp accounts gets no OMP ROUTING line");
+    "a provider without omp accounts gets no routing line");
 }
 
 console.log("UsageLogic.js: all assertions passed");
