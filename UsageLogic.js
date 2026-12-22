@@ -2066,35 +2066,94 @@ function resetClearsText(names) {
   return list.slice(0, -1).join(", ") + " and " + list[list.length - 1]
 }
 
-// Claude's banked resets, one line per group: those usable now, then each group that waits, with the limits it
-// clears and when it expires ("2 later · Fable weekly · expire 9 Mar"), under a heading that says they are banked
-// resets. Waiting resets a reading does not group (an older reader on another computer) get one plain line. Empty
-// for a reading without the usable-now split (Codex). The row's badge and the detail both list them.
-function accountResetLines(account, nowSeconds) {
-  var credits = account && account.credits
-  if (!credits || typeof credits.resetCreditsUsableNow !== "number") return []
-  function line(count, when, clears, expires) {
-    var text = count + " " + when
-    var phrase = resetClearsText(clears)
-    if (phrase !== "") text += " · " + phrase
-    if (typeof expires === "number" && isFinite(expires) && expires > 0)
-      text += " · expire" + (count === 1 ? "s " : " ") + dayText(expires, nowSeconds)
-    return text
+// Whether a reset clears every limit of a day or longer the account has, the account-wide weekly included: a full
+// reset. A 5-hour limit does not count: it comes back by itself within hours.
+function resetIsFull(names, account) {
+  var raw = Array.prototype.slice.call(listOrEmpty(names))
+  if (!raw.some(function(name) { return String(name) === "weekly" })) return false
+  return Array.prototype.every.call(listOrEmpty(account && account.windows), function(row) {
+    return !(Number(row.windowSeconds) >= PACE_DAY_SECONDS) || raw.some(function(name) { return windowClearsName(row, name) })
+  })
+}
+
+// The account's banked resets by kind and state: those usable now, then each group that waits, as {count, ready,
+// clears, expiresAt, day, more}. `day` is when they are lost. Waiting resets a reading does not group (an older
+// reader on another computer) come last without the limits they clear; `more` marks them when named groups precede
+// them. Codex has no split: all of its resets are ready.
+var RESET_SOON_SECONDS = 3 * 86400
+
+function accountResetGroups(account, nowSeconds) {
+  if (!accountResetShown(account) || !(accountResetCount(account) > 0)) return []
+  var credits = account.credits
+  function group(count, ready, clears, expiresAt, more) {
+    var expires = finiteOrNull(expiresAt)
+    var known = expires !== null && expires > 0
+    return { count: count, ready: ready, clears: listOrEmpty(clears), expiresAt: known ? expires : null,
+      day: known ? dayText(expires, nowSeconds) : "", more: more === true }
   }
-  var lines = []
+  if (typeof credits.resetCreditsUsableNow !== "number")
+    return [group(accountResetCount(account), true, [], credits.resetCreditsExpiresAt)]
+  var list = []
   if (credits.resetCreditsUsableNow > 0)
-    lines.push(line(credits.resetCreditsUsableNow, "usable now", credits.resetCreditsClears, credits.resetCreditsUsableExpiresAt))
-  var groups = listOrEmpty(credits.resetCreditsLaterGroups)
+    list.push(group(credits.resetCreditsUsableNow, true, credits.resetCreditsClears, credits.resetCreditsUsableExpiresAt))
+  var waiting = listOrEmpty(credits.resetCreditsLaterGroups)
   var grouped = 0
-  for (var g = 0; g < groups.length; g++) {
-    var count = groups[g] ? groups[g].count : null
+  for (var g = 0; g < waiting.length; g++) {
+    var count = waiting[g] ? waiting[g].count : null
     if (typeof count !== "number" || !(count > 0)) continue
     grouped += count
-    lines.push(line(count, "later", groups[g].clears, groups[g].expiresAt))
+    list.push(group(count, false, waiting[g].clears, waiting[g].expiresAt))
   }
   var later = typeof credits.resetCreditsLater === "number" ? credits.resetCreditsLater : 0
-  if (later > grouped) lines.push(line(later - grouped, grouped > 0 ? "more later" : "later", [], null))
-  return lines
+  if (later > grouped) list.push(group(later - grouped, false, [], null, grouped > 0))
+  return list
+}
+
+// The groups as the detail draws them, one entry per kind and last day: {name, label, full, refills, ready, later,
+// left, day, soon}. `name` is what the reset is ("Full reset", "Fable only"), `label` marks the coin of one that
+// clears a single limit, `refills` names the limits, `left` is how long it lasts and `soon` its last three days.
+function accountResetKinds(account, nowSeconds) {
+  var kinds = []
+  var groups = accountResetGroups(account, nowSeconds)
+  for (var i = 0; i < groups.length; i++) {
+    var group = groups[i]
+    var refills = resetClearsText(group.clears)
+    var key = refills + "|" + group.expiresAt
+    var kind = kinds.filter(function(known) { return known.key === key })[0]
+    if (!kind) {
+      var full = resetIsFull(group.clears, account)
+      var short = Array.prototype.map.call(group.clears, function(name) {
+        var bare = String(name).replace(/ weekly$/, "")
+        return bare.charAt(0).toUpperCase() + bare.slice(1)
+      })
+      var remaining = group.expiresAt === null ? null : Math.max(0, group.expiresAt - nowSeconds)
+      var days = remaining === null ? 0 : Math.floor(remaining / PACE_DAY_SECONDS)
+      kind = { key: key, full: full, name: full ? "Full reset" : short.length > 0 ? short.join(" + ") + " only" : "Reset",
+        label: full || short.length !== 1 ? "" : short[0] === "Weekly" ? "7d" : short[0] === "5-hour" ? "5h" : short[0].charAt(0),
+        refills: refills, ready: 0, later: 0, day: group.day,
+        left: remaining === null ? "" : (days > 0 ? days + (days === 1 ? " day" : " days") : formatDuration(remaining)) + " left",
+        soon: remaining !== null && remaining <= RESET_SOON_SECONDS }
+      kinds.push(kind)
+    }
+    if (group.ready) kind.ready += group.count
+    else kind.later += group.count
+  }
+  return kinds
+}
+
+// One group in words, for a tooltip or a screen reader: "2 later · Fable weekly · expire 9 Mar".
+function resetGroupLine(group) {
+  var phrase = resetClearsText(group.clears)
+  return group.count + " " + (group.ready ? "usable now" : group.more ? "more later" : "later")
+    + (phrase !== "" ? " · " + phrase : "")
+    + (group.day !== "" ? " · expire" + (group.count === 1 ? "s " : " ") + group.day : "")
+}
+
+// The groups in words, for the tooltip of the row's badge. Empty for a reading that does not say which are usable
+// now (Codex): its count already says it.
+function accountResetLines(account, nowSeconds) {
+  if (!account || !account.credits || typeof account.credits.resetCreditsUsableNow !== "number") return []
+  return accountResetGroups(account, nowSeconds).map(resetGroupLine)
 }
 
 // The badge on an account row: the resets usable now (Claude's count; Codex's when shown) and whether the limits
@@ -2111,7 +2170,8 @@ function accountResetBadge(account, warningThreshold, nowSeconds) {
   var clearNames = listOrEmpty(credits.resetCreditsClears)
   for (var c = 0; c < clearNames.length; c++) clears.push(String(clearNames[c]))
   var fableOnly = clears.length > 0 && clears.every(function(name) { return name === "Fable weekly" })
-  var label = fableOnly ? usable + " Fable" : usable + " reset" + (usable === 1 ? "" : "s")
+  // The badge's arrow says it is a reset: the label only counts them.
+  var label = fableOnly ? usable + " Fable" : String(usable)
   var tooltip = [accountResetLabel(account)].concat(accountResetLines(account, nowSeconds))
   var remaining = []
   var windows = listOrEmpty(account.windows)
@@ -2125,7 +2185,9 @@ function accountResetBadge(account, warningThreshold, nowSeconds) {
   var dim = remaining.length > 0 && Math.min.apply(null, remaining) > warningThreshold
   var note = accountResetNote(account)
   if (note) tooltip.push(note)
-  return { label: label, tooltip: tooltip.join("\n"), dim: dim, actionable: accountResetActionable(account) }
+  // About to be lost: worth a look even while its limit is healthy.
+  var soon = accountResetKinds(account, nowSeconds).some(function(kind) { return kind.ready > 0 && kind.soon })
+  return { label: label, tooltip: tooltip.join("\n"), full: resetIsFull(clears, account), soon: soon, dim: dim && !soon, actionable: accountResetActionable(account) }
 }
 
 // Whether a limit row is the one a reset clears, by its label ("Fable weekly", "5-hour limit"), its id slug, or
@@ -4174,36 +4236,6 @@ function accountLeftover(account, nowSeconds) {
     }
   }
   return best
-}
-
-// The dates where an account loses something, in date order: its next limit reset of a day or longer, the banked
-// reset's expiry and the subscription end, each as { day, text }. The limit itself says what its reset leaves over.
-// Empty for an ended or missing account, and when the reset is the only date: its limit already says it.
-// `listedSince` (default `now`) keeps a limit reset that passed after it: a reset that passes between two readings
-// stays listed until the next reading. Only the reset filter uses it; the other dates use `now`.
-function comingUpItems(account, nowSeconds, listedSince) {
-  var now = finiteOrNull(nowSeconds)
-  var listed = finiteOrNull(listedSince)
-  if (listed === null) listed = now
-  if (!account || now === null || subscriptionEnded(account)) return []
-  var items = []
-  var next = null
-  var windows = listOrEmpty(account.windows)
-  for (var i = 0; i < windows.length; i++) {
-    var windowSeconds = finiteOrNull(windows[i].windowSeconds)
-    var resetsAt = finiteOrNull(windows[i].resetsAt)
-    if (windowSeconds !== null && windowSeconds >= PACE_DAY_SECONDS && resetsAt !== null && resetsAt > listed && (next === null || resetsAt < next.at)) next = { row: windows[i], at: resetsAt }
-  }
-  if (next !== null) {
-    items.push({ kind: "reset", at: next.at, day: dayText(next.at, now), text: String(next.row.label || "Limit") + " resets" })
-  }
-  var expires = account.credits ? finiteOrNull(account.credits.resetCreditsExpiresAt) : null
-  if (expires !== null && expires > now) items.push({ kind: "banked", at: expires, day: dayText(expires, now), text: "Banked reset expires" })
-  var endsAt = account.subscription ? finiteOrNull(account.subscription.endsAt) : null
-  var endsOn = subscriptionEndLabel(account.subscription, now)
-  if (endsAt !== null && endsAt > now && endsOn !== "") items.push({ kind: "end", at: endsAt, day: endsOn, text: "Subscription ends" })
-  if (items.length === 1 && items[0].kind === "reset") return []
-  return items.sort(function (a, b) { return a.at - b.at })
 }
 
 // A local day (from epoch seconds) as the status line writes it: "13 Jan", with the year when it is not this one.

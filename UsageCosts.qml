@@ -257,6 +257,7 @@ Item {
       UsageTabs {
         id: periodSwitch
         objectName: "costPeriodTabs"
+        segmented: true
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         options: [

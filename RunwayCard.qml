@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui as Ui
 import "UsageLogic.js" as UsageLogic
 
 // How long the accounts last until the binding short window resets, as lanes on one time axis from
@@ -125,24 +126,22 @@ Item {
       width: parent.width
       implicitHeight: Math.max(titleText.implicitHeight, resetClock.implicitHeight)
 
-      PlainText {
+      Ui.PanelSectionHeader {
         id: titleText
         objectName: "runwayTitle"
         anchors.left: parent.left
         anchors.right: resetClock.left
         anchors.rightMargin: Style.spacing.controlGap
-        anchors.baseline: resetClock.baseline
         text: root.runway ? "Runway until the " + UsageLogic.windowPhrase(root.runway.window) + " reset" : "Runway"
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.body
-        font.bold: true
+        foreground: root.foreground
+        fontFamily: root.fontFamily
         elide: Text.ElideRight
       }
 
       PlainText {
         id: resetClock
         anchors.right: parent.right
+        anchors.baseline: titleText.baseline
         text: root.runway ? root.clock(root.runway.resetsAt) : ""
         color: root.dim
         font.family: root.fontFamily

@@ -68,8 +68,9 @@ Ui.BorderSurface {
   topPadding: Style.spacing.md
   bottomPadding: Style.spacing.md
   radius: root.cardRadius
-  color: root.selected ? root.alpha(root.accent, 0.07) : root.hovered ? root.alpha(root.foreground, 0.04) : "transparent"
-  borderSpec: Border.flat(root.selected ? root.accent : root.alpha(root.foreground, root.hovered ? 0.28 : 0.16), Style.spacing.hairline)
+  // A surface like the provider tiles: the accent outlines only the chosen account.
+  color: root.selected ? root.alpha(root.accent, 0.13) : root.alpha(root.foreground, root.hovered ? 0.1 : 0.05)
+  borderSpec: Border.flat(root.selected ? root.alpha(root.accent, 0.7) : "transparent", Style.spacing.hairline)
 
   Behavior on color {
     ColorAnimation { duration: root.motion ? root.motion.duration(root.motion.micro) : 0 }
@@ -244,7 +245,7 @@ Ui.BorderSurface {
       readonly property real useWidth: root.inUse || root.canUse
         ? Math.max(useMetrics.advanceWidth("in use"), useButton.visible ? useButton.implicitWidth : 0) : 0
       // Reserved size of the reset chip, so the meter does not move when the chip comes and goes.
-      readonly property real resetWidth: root.resetSlot ? resetMetrics.advanceWidth("10 resets") + Style.spacing.lg * 2 : 0
+      readonly property real resetWidth: root.resetSlot ? resetMetrics.advanceWidth("10 Fable") + resetCoin.width + Style.spacing.xs + Style.spacing.md * 2 : 0
       width: useWidth + resetWidth + (useWidth > 0 && resetWidth > 0 ? Style.spacing.md : 0)
       implicitHeight: !root.hasAction ? 0 : Math.max(useButton.visible ? useButton.implicitHeight : inUseTag.implicitHeight,
         resetWidth > 0 ? resetMetrics.height + Style.spacing.xs * 2 : 0)
@@ -321,14 +322,15 @@ Ui.BorderSurface {
           visible: root.resetBadge !== null
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          implicitWidth: resetLabel.implicitWidth + Style.spacing.lg * 2
+          implicitWidth: resetCoin.width + Style.spacing.xs + resetLabel.implicitWidth + Style.spacing.md * 2
           implicitHeight: resetLabel.implicitHeight + Style.spacing.xs * 2
           width: implicitWidth
           height: implicitHeight
           radius: height / 2
           color: resetClick.containsMouse && resetClick.enabled || activeFocus ? root.alpha(root.foreground, 0.08) : "transparent"
-          border.width: Style.spacing.hairline
-          border.color: root.alpha(root.foreground, activeFocus ? 0.6 : 0.18)
+          // An outline only where a click applies one.
+          border.width: resetClick.enabled ? Style.spacing.hairline : 0
+          border.color: root.alpha(root.foreground, activeFocus ? 0.6 : 0.3)
           activeFocusOnTab: resetClick.enabled
           Accessible.role: Accessible.Button
           Accessible.name: (root.resetBadge ? root.resetBadge.tooltip : "") + (resetClick.enabled ? ": apply a reset" : "")
@@ -357,10 +359,27 @@ Ui.BorderSurface {
             text: (root.resetBadge ? root.resetBadge.tooltip : "") + (resetClick.enabled ? " · click to apply one" : "")
           }
 
+          ResetCoin {
+            id: resetCoin
+            anchors.left: parent.left
+            anchors.leftMargin: Style.spacing.md
+            anchors.verticalCenter: parent.verticalCenter
+            size: Style.space(13)
+            ready: !(root.resetBadge && root.resetBadge.dim)
+            full: !!root.resetBadge && root.resetBadge.full
+            soon: !!root.resetBadge && root.resetBadge.soon
+            urgent: root.urgent
+            foreground: root.foreground
+            accent: root.accent
+            surface: "transparent"
+          }
+
           PlainText {
             id: resetLabel
             objectName: "accountResetLabel"
-            anchors.centerIn: parent
+            anchors.left: resetCoin.right
+            anchors.leftMargin: Style.spacing.xs
+            anchors.verticalCenter: parent.verticalCenter
             text: root.resetBadge ? root.resetBadge.label : ""
             color: root.resetBadge && root.resetBadge.dim ? root.dim : root.foreground
             font.family: root.fontFamily

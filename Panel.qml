@@ -259,19 +259,6 @@ Ui.Panel {
     return resetBackend.begin(detail, String(detail.name || detail.id || ""))
   }
 
-  // Under the banked-reset count: Claude's resets line by line, usable now then later, with the limits each clears
-  // and when it expires (a reading without that split says when the next one expires), then why they cannot be
-  // applied from here, if so.
-  function bankedResetDetail(reading) {
-    var parts = UsageLogic.accountResetLines(reading, nowSeconds)
-    var separator = parts.length > 0 ? "\n" : " · "
-    var expires = reading && reading.credits ? Number(reading.credits.resetCreditsExpiresAt) : NaN
-    if (parts.length === 0 && isFinite(expires) && expires > 0) parts.push("Expires " + clockText(expires))
-    var note = UsageLogic.accountResetNote(reading)
-    if (note !== "") parts.push(note)
-    return parts.join(separator)
-  }
-
   // Up/down walks the rows in their shown order; past either end the panel scrolls instead.
   function moveAccountSelection(step) {
     var order = accountOrderIndexes
@@ -422,11 +409,11 @@ Ui.Panel {
     return false
   }
 
-  // The one-line answer at the top of Limits: a limit already reached, the money left and how long it
-  // lasts, the soonest run-out, or that every limit lasts. `urgent` colors it; empty text hides it.
-  // With several accounts the same line heads the selected account's detail instead.
-  readonly property var headline: accountOverview ? ({ text: "", urgent: false }) : headlineFor(provider)
-  readonly property var accountHeadline: accountOverview ? headlineFor(selectedAccount) : ({ text: "", urgent: false })
+  // The answer at the top of Limits (LimitsHero): a limit already reached, the money left and how long it
+  // lasts, the soonest run-out, or that every limit lasts. `figure` is shown large with `caption` under it,
+  // `urgent` colors it and an empty figure hides it; `money` means the figure is the balance.
+  // With several accounts it is the selected account's.
+  readonly property var headline: headlineFor(accountOverview ? selectedAccount : provider)
   // The account behind the detail: the selected one, a provider's only account, or the provider itself.
   // Its meters move while it spends (UsageLogic.spendingNow), and its live figures count from its reading.
   readonly property var detailAccount: {
@@ -453,15 +440,24 @@ Ui.Panel {
   }
 
   function headlineFor(reading) {
-    var empty = { text: "", urgent: false }
+    var empty = { figure: "", caption: "", urgent: false, money: false }
+    function limitPhrase(row) {
+      var label = String(row.label || "limit")
+      return /^[A-Z][a-z]/.test(label) && !/ weekly$/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label
+    }
     var provider = reading
-    if (UsageLogic.subscriptionEnded(provider)) return { text: "Subscription ended", urgent: true }
+    if (UsageLogic.subscriptionEnded(provider)) return { figure: "Subscription ended", caption: "", urgent: true, money: false }
     if (!provider || String(provider.status) !== "ok") return empty
     var rows = UsageLogic.listOrEmpty(provider.windows)
     var soonest = null
     var reached = null
+    var tight = null
     var projected = 0
     for (var i = 0; i < rows.length; i++) {
+      // A reset that passed since the reading: what the limit holds now is not known until the next one.
+      if (Number(rows[i].resetsAt) > 0 && Number(rows[i].resetsAt) <= nowMs / 1000) continue
+      var level = windowSeverity(rows[i])
+      if ((level === "warning" || level === "critical") && (!tight || Number(rows[i].remaining) < Number(tight.remaining))) tight = rows[i]
       var pace = UsageLogic.paceForWindow(rows[i], nowMs / 1000)
       if (!pace) continue
       if (pace.exhausted) { if (!reached) reached = rows[i]; continue }
@@ -471,31 +467,36 @@ Ui.Panel {
     }
     if (reached) {
       var back = durationUntil(reached.resetsAt)
-      return { text: String(reached.label || "A limit") + " is used up" + (back && back !== "now" ? " · back in " + back : ""), urgent: true }
+      return { figure: "Used up", caption: limitPhrase(reached) + (back && back !== "now" ? " · back in " + back : ""), urgent: true, money: false }
     }
     var money = UsageLogic.spendable(provider)
-    var moneyLine = ""
+    var moneyLine = null
     var moneyLow = false
     if (money !== null) {
       var spend = provider.credits && provider.credits.spend ? provider.credits.spend : {}
       var runway = UsageLogic.moneyRunway(money, spend.weekly, nowMs / 1000)
-      var level = moneySeverityOf(provider)
-      moneyLow = level === "warning" || level === "critical"
+      var moneyLevel = moneySeverityOf(provider)
+      moneyLow = moneyLevel === "warning" || moneyLevel === "critical"
       var view = UsageLogic.moneyView(provider, quotaModeFor(provider.id))
-      moneyLine = (view.unit === "used"
-        ? view.text + " of " + UsageLogic.formatMoney(view.total, view.currency) + " used"
-        : view.text + " left") + (runway ? " · lasts " + runway : "")
+      moneyLine = { figure: view.text, urgent: moneyLow, money: true,
+        caption: (view.unit === "used" ? "used of " + UsageLogic.formatMoney(view.total, view.currency) : "left")
+          + (runway ? " · lasts " + runway : "") }
     }
-    if (moneyLow) return { text: moneyLine, urgent: true }
+    if (moneyLow) return moneyLine
     if (soonest) {
       // A projection from a short recent burst can sit far ahead of actual use; only alarm when the
       // limit is already at a threshold or would run out within a day.
       var pressing = soonest.eta <= 86400 || windowSeverity(soonest.row) === "warning" || windowSeverity(soonest.row) === "critical"
-      return { text: String(soonest.row.label || "A limit") + " runs out in " + UsageLogic.formatDuration(soonest.eta)
-        + (pressing ? "" : " at this rate"), urgent: pressing }
+      return { figure: UsageLogic.formatDuration(soonest.eta), caption: "until " + (/ weekly$/.test(String(soonest.row.label)) ? "" : "the ")
+        + limitPhrase(soonest.row) + " runs out" + (pressing ? "" : " at this rate"), urgent: pressing, money: false }
     }
-    if (moneyLine !== "") return { text: moneyLine, urgent: false }
-    if (projected > 0) return { text: projected === rows.length ? "Every limit lasts until it resets" : "No limit is on track to run out", urgent: false }
+    if (moneyLine !== null) return moneyLine
+    if (tight && projected > 0) {
+      var mode = quotaModeFor(provider.id)
+      return { figure: UsageLogic.formatPercent(UsageLogic.sideOfUsed(100 - Number(tight.remaining), mode)) + "% " + (mode === "Remaining" ? "left" : "used"),
+        caption: "of " + (/ weekly$/.test(String(tight.label)) ? "" : "the ") + limitPhrase(tight) + " · lasts until it resets", urgent: true, money: false }
+    }
+    if (projected > 0) return { figure: "On track", caption: projected === rows.length ? "every limit lasts until it resets" : "no limit is set to run out", urgent: false, money: false }
     return empty
   }
 
@@ -783,12 +784,22 @@ Ui.Panel {
     return "Resets in " + relative + (absolute !== "" ? " · " + absolute : "")
   }
 
-  // Over the headline: the plan, which with several accounts each row names instead, and the provider when no
-  // tile does.
+  // Over the headline: the provider when no tile names it, then the plan and the subscription's end, which with
+  // several accounts belong to the selected account's own line.
   readonly property string providerContext: {
     if (!provider || viewMode === "costs") return ""
-    var plan = accountOverview ? "" : String(provider.plan || "")
-    return providers.length === 1 ? provider.name + (plan !== "" ? " · " + plan : "") : plan
+    var parts = providers.length === 1 ? [provider.name] : []
+    if (!accountOverview) {
+      if (provider.plan) parts.push(String(provider.plan))
+      var ends = subscriptionEndsText(detailAccount)
+      if (ends !== "") parts.push(ends)
+    }
+    return parts.join(" · ")
+  }
+
+  function subscriptionEndsText(account) {
+    var day = account && !UsageLogic.subscriptionEnded(account) ? UsageLogic.subscriptionEndLabel(account.subscription, nowSeconds) : ""
+    return day !== "" ? "ends " + day : ""
   }
 
   function accountTooltip(provider) {
@@ -1836,18 +1847,16 @@ Ui.Panel {
               wrapMode: Text.WordWrap
             }
 
-            PlainText {
-              id: headlineText
+            LimitsHero {
               objectName: "limitsHeadline"
               width: parent.width
               topPadding: contextText.visible ? 0 : Style.spacing.md
-              visible: root.viewMode === "limits" && root.headline.text !== ""
-              text: root.headline.text
-              color: root.headline.urgent ? root.urgent : root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.heading
-              font.bold: true
-              wrapMode: Text.WordWrap
+              bottomPadding: Style.spacing.sm
+              headline: root.viewMode === "limits" && !root.accountOverview ? root.headline : null
+              foreground: root.foreground
+              urgent: root.urgent
+              dim: root.dim
+              fontFamily: root.fontFamily
             }
           }
 
@@ -2017,15 +2026,11 @@ Ui.Panel {
               }
             }
 
-            Ui.PanelSeparator {
-              visible: root.accountOverview && !!root.selectedAccount
-              foreground: root.foreground
-            }
-
             Column {
               visible: root.accountOverview && !!root.selectedAccount
               width: parent.width
-              spacing: Style.spacing.md
+              topPadding: Style.spacing.md
+              spacing: Style.spacing.xs
 
               Row {
                 objectName: "accountDetailHeader"
@@ -2059,25 +2064,25 @@ Ui.Panel {
                     else if (kind === "proxy") parts.push("through " + String(account.proxy.name || "CLIProxyAPI"))
                     else if (account.standIn && account.standIn.name)
                       parts.push((UsageLogic.readingProxy(account) ? "read through " : "read on ") + String(account.standIn.name))
+                    var ends = root.subscriptionEndsText(account)
+                    if (ends !== "") parts.push(ends)
                     return parts.length > 0 ? " · " + parts.join(" · ") : ""
                   }
                   color: root.dim
                   font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
+                  font.pixelSize: Style.font.caption
                   elide: Text.ElideRight
                 }
               }
 
-              PlainText {
+              LimitsHero {
                 objectName: "accountHeadline"
                 width: parent.width
-                visible: text !== ""
-                text: root.accountHeadline.text
-                color: root.accountHeadline.urgent ? root.urgent : root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.heading
-                font.bold: true
-                wrapMode: Text.WordWrap
+                headline: root.accountOverview ? root.headline : null
+                foreground: root.foreground
+                urgent: root.urgent
+                dim: root.dim
+                fontFamily: root.fontFamily
               }
             }
 
@@ -2173,11 +2178,6 @@ Ui.Panel {
               wrapMode: Text.WordWrap
             }
 
-            Ui.PanelSeparator {
-              visible: !root.accountOverview && (balanceCard.visible || limitsSection.visible || creditsSection.visible)
-              foreground: root.foreground
-            }
-
             BalanceCard {
               id: balanceCard
               visible: !!root.detail && root.detail.status === "ok" && UsageLogic.spendable(root.detail) !== null
@@ -2247,16 +2247,23 @@ Ui.Panel {
                 severityOf: function(row) { return root.windowSeverity(row) }
                 resetLabelOf: function(row) { return root.resetText(row) }
               }
+            }
 
-              ComingUpList {
-                objectName: "comingUpList"
-                width: limitsSection.width
-                account: root.detailAccount
-                nowSeconds: root.nowSeconds
-                readingAt: root.detailReadingAt
-                foreground: root.foreground
-                fontFamily: root.fontFamily
-              }
+            // The detail's banked resets, unless its account row carries them and offers to apply one (a reading
+            // through a proxy with account rows).
+            BankedResets {
+              id: resetCard
+              objectName: "bankedResetCard"
+              width: parent.width
+              account: root.detail && !(root.accountOverview && UsageLogic.readingProxy(root.detail)) ? root.detail : null
+              nowSeconds: root.nowSeconds
+              actionable: UsageLogic.accountResetActionable(account)
+              applyEnabled: !resetBackend.active && !resetBackend.busy
+              foreground: root.foreground
+              urgent: root.urgent
+              surface: root.surface
+              fontFamily: root.fontFamily
+              onApplyRequested: root.resetDetail()
             }
 
             RunwayCard {
@@ -2274,67 +2281,6 @@ Ui.Panel {
               urgent: root.urgent
               fontFamily: root.fontFamily
               motion: root.motion
-            }
-
-            // The detail's banked resets when no account row carries them: what is left, when the next one
-            // expires, and the button that opens the confirmation.
-            Item {
-              id: resetCard
-              objectName: "bankedResetCard"
-              readonly property var reading: root.detail
-              readonly property bool actionable: UsageLogic.accountResetActionable(reading)
-              // With account rows, a reading through a proxy carries its resets on its row; a single reading
-              // standing in through a proxy has no row, so they show here.
-              visible: !!reading && !(root.accountOverview && UsageLogic.readingProxy(reading))
-                && UsageLogic.accountResetShown(reading) && UsageLogic.accountResetCount(reading) > 0
-              width: parent.width
-              implicitHeight: Math.max(resetCardText.implicitHeight, resetApply.visible ? resetApply.implicitHeight : 0)
-
-              Column {
-                id: resetCardText
-                anchors.left: parent.left
-                anchors.right: resetApply.visible ? resetApply.left : parent.right
-                anchors.rightMargin: resetApply.visible ? Style.spacing.lg : 0
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.spacing.xs
-
-                PlainText {
-                  objectName: "bankedResetLabel"
-                  width: parent.width
-                  text: UsageLogic.accountResetLabel(resetCard.reading)
-                  color: root.foreground
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                  font.bold: true
-                  elide: Text.ElideRight
-                }
-
-                PlainText {
-                  objectName: "bankedResetDetail"
-                  visible: text !== ""
-                  width: parent.width
-                  text: root.bankedResetDetail(resetCard.reading)
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                  wrapMode: Text.WordWrap
-                }
-              }
-
-              Ui.Button {
-                id: resetApply
-                objectName: "bankedResetApply"
-                visible: resetCard.actionable
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Apply…"
-                bordered: true
-                focusable: true
-                enabled: !resetBackend.active && !resetBackend.busy
-                foreground: root.foreground
-                fontFamily: root.fontFamily
-                onClicked: root.resetDetail()
-              }
             }
 
             Column {
@@ -2471,7 +2417,9 @@ Ui.Panel {
     readonly property bool stressed: level === "warning" || level === "critical"
     readonly property bool hasBalance: !!credits && credits.remaining !== null && credits.remaining !== undefined
     readonly property var spend: credits && credits.spend ? credits.spend : ({})
-    readonly property string runway: UsageLogic.moneyRunway(amount, spend.weekly, root.nowMs / 1000)
+    // The headline already carries the balance and how long it lasts, unless a limit runs out first.
+    readonly property bool headed: root.headline.money
+    readonly property string runway: headed ? "" : UsageLogic.moneyRunway(amount, spend.weekly, root.nowMs / 1000)
     readonly property string currency: UsageLogic.moneyCurrency(provider)
 
     function money(value) { return UsageLogic.formatMoney(value, currency) }
@@ -2508,6 +2456,7 @@ Ui.Panel {
       spacing: Style.spacing.md
 
       Item {
+        visible: !moneyCard.headed
         width: parent.width
         implicitHeight: moneyFigure.implicitHeight
 

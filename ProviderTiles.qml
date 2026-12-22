@@ -109,11 +109,11 @@ Flow {
       implicitHeight: tileContent.implicitHeight + contentTopInset + contentBottomInset
       radius: root.cardRadius
       padding: root.tilePadding
-      color: selected ? root.alpha(Commons.Color.accent, 0.12)
-        : tileMouse.containsMouse ? root.alpha(root.foreground, 0.06) : "transparent"
-      borderSpec: selected
-        ? Border.flat(Commons.Color.accent, Style.spacing.hairline)
-        : Border.flat(root.alpha(modelData.alert ? root.urgent : root.foreground, modelData.alert ? 0.45 : 0.16), Style.spacing.hairline)
+      // A tile is a surface, not a frame: the accent outlines only the chosen one. A limit that needs attention
+      // tints its tile, beside its figure and meter.
+      color: selected ? root.alpha(Commons.Color.accent, 0.13)
+        : root.alpha(modelData.alert ? root.urgent : root.foreground, tileMouse.containsMouse || activeFocus ? 0.12 : modelData.alert ? 0.08 : 0.05)
+      borderSpec: Border.flat(selected ? root.alpha(Commons.Color.accent, 0.7) : "transparent", Style.spacing.hairline)
 
       Accessible.role: Accessible.PageTab
       Accessible.name: modelData.name + ", " + (modelData.failed ? modelData.figure : modelData.figure + " " + modelData.unit)

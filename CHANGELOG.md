@@ -6,20 +6,24 @@ All notable changes to this project will be documented here. The format follows
 
 ## Unreleased
 
-A quieter panel: fewer boxes, each fact once, and shorter text everywhere.
+A new look: one answer first, banked resets as coins, fewer boxes, each fact once, and shorter text everywhere.
 
 ### Changed
 
-- **Limits has fewer boxes.** Only what you can press keeps a border: provider tiles, account rows, and provider cards in Settings. Limits, runway, banked resets, balances and credits are separated by space, in the order they had.
+- **Limits opens with one large answer.** `7h 35m`, and under it `until the weekly limit runs out`; `On track` when nothing is set to run out, `Used up` with when it is back, or the balance of a prepaid provider.
+- **Banked resets are coins.** One row per kind: a solid coin is a **Full reset**, which refills every weekly limit; a hollow one names its only limit (**Fable only**). Bright when you can use it now, dim while it waits, with the days it has left and when it expires, red in its last three. An account row shows a small coin and its count.
+- **Limits has fewer boxes.** What you can press is a tinted surface, and only the chosen one is outlined: provider tiles, account rows, and provider cards in Settings. Limits, runway, banked resets, balances and credits are separated by space.
+- **The Costs period and breakdown are switches,** so they no longer look like more page tabs. Settings has an icon per section.
 - **The views, the gear and refresh share one row.** The "Quotatank" title above them is gone.
-- **Each fact shows once.** An account's end date is on its row and under Coming up, not in the detail header too. Coming up puts the day in its own column and leaves the leftover to the limit; it hides when a limit's reset is its only date. The line repeating how fast the account drains is gone: every limit already gives its pace.
-- **Shorter text.** `65% left over · use 27%/day` instead of `65% left over at reset · use 27%/day to spend it`. Banked resets read `1 usable now · Fable weekly · expires 10 Dec`. omp's warnings say what to do: `Work has ended: remove it in omp.`
+- **Each fact shows once.** The line repeating how fast the account drains is gone: every limit already gives its pace.
+- **Shorter text.** `65% left over · use 27%/day` instead of `65% left over at reset · use 27%/day to spend it`. omp's warnings say what to do: `Work has ended: remove it in omp.`
 - **Working is silent.** Settings names a provider's plan without `Connected`, and the last cost scan names a source without `Included`; only a problem gets words.
 - **Costs is calmer.** The tabs read Models, Projects and Agents; a model notes its price only when it is custom or missing; **Show all** ends a provider's isolation. What live omp requests added since the last scan is in the total's tooltip, where a line used to come and go.
 - **Settings has fewer explanations and one row per provider under More providers.** What you need while typing a key shows under the key, not in the list.
 
 ### Removed
 
+- **The Coming up list.** Its three dates are where you act on them: a reset on its limit, a banked reset's last day on its coin, and the subscription's end beside the plan.
 - **First-time hints.** The one-line explanations with **Got it**, and their `hintsDismissed` setting.
 
 ## 3.3.3

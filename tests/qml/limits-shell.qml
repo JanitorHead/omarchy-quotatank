@@ -18,9 +18,9 @@ ShellRoot {
   property var quiet: null
   property var leftoverCard: null
   property var groupLeftover: null
-  property var comingUp: null
-  property var justReset: null
-  readonly property var comingAccount: login("coming", { windows: [weekly(20)], subscription: { endsAt: now + 10 * 86400, source: "manual", ended: false }, credits: { resetCreditsExpiresAt: now + 86400 } })
+  property var claudeResets: null
+  property var codexResets: null
+  property int applies: 0
   property var runwayCard: null
   property var notice: null
   property var markupNotice: null
@@ -176,7 +176,7 @@ ShellRoot {
     var resetAccounts = [
       login("tenure", { origin: "omp", windows: [session(10, 0), fableWindow],
         credits: { resetCreditsAvailable: 2, resetCreditsUsable: true, resetCreditsUsableNow: 1, resetCreditsLater: 1,
-          resetCreditsUsableExpiresAt: now + 3 * 86400, resetCreditsClears: ["Fable weekly"], resetCreditsReason: "" } }),
+          resetCreditsUsableExpiresAt: now + 10 * 86400, resetCreditsClears: ["Fable weekly"], resetCreditsReason: "" } }),
       // A proxied Codex account: the one kind of reset applied from here.
       login("proxied", { id: "codex", origin: "proxy", proxy: { id: "p-1a2b3c4d", name: "CLIProxyAPI" },
         credits: { resetCreditsAvailable: 2 } }),
@@ -200,12 +200,14 @@ ShellRoot {
     var provider = { id: "claude", status: "ok", accounts: [accounts[0], login("personal", { windows: [session(60, 0), weekly(10)] })] }
     runwayCard = create("RunwayCard.qml", { width: 420, motion: motion, nowSeconds: now, names: ["Work", "Personal"],
       counted: [0], runway: UsageLogic.accountRunway(provider, "single", [0], now, [0, 1]) })
-    // Coming up: the account's next dates in order: a banked reset that expires, the limit's reset, the subscription's end.
-    comingUp = create("ComingUpList.qml", { width: 420, nowSeconds: now, account: comingAccount })
-    // A reset that passed on the live clock after the reading stays listed until the next reading.
-    justReset = create("ComingUpList.qml", { width: 420, nowSeconds: now + 120, readingAt: now,
-      account: login("reset", { windows: [Object.assign(weekly(20), { resetsAt: now + 60 })],
-        credits: { resetCreditsExpiresAt: now + 5 * 86400 } }) })
+    // Banked resets, one stack of coins per kind: Claude's through omp, and a Codex count that can be applied here.
+    claudeResets = create("BankedResets.qml", { width: 420, nowSeconds: now, account: login("banked", { origin: "omp",
+      credits: { resetCreditsAvailable: 6, resetCreditsUsableNow: 1, resetCreditsClears: ["weekly", "Fable weekly"],
+        resetCreditsUsableExpiresAt: now + 86400, resetCreditsLater: 5,
+        resetCreditsLaterGroups: [{ count: 5, clears: ["Fable weekly"], expiresAt: now + 40 * 86400 }] } }) })
+    codexResets = create("BankedResets.qml", { width: 420, nowSeconds: now, actionable: true,
+      account: { id: "codex", accountId: "c", status: "ok", windows: [], proxy: { id: "p-1a2b3c4d", name: "Proxy" }, credits: { resetCreditsAvailable: 2 } } })
+    codexResets.applyRequested.connect(function() { root.applies++ })
     ompPair = create("OmpRouting.qml", { width: 420,
       routing: ompRouting(ompProvider([ompLogin("Work", ompCool), ompLogin("Personal", ompCool)]), "together") })
     ompDrain = create("OmpRouting.qml", { width: 420,
@@ -269,7 +271,7 @@ ShellRoot {
     check(tenure.resetBadge !== null && tenure.resetBadge.label === "1 Fable", "an omp row shows its usable reset: " + JSON.stringify(tenure.resetBadge))
     check(find(tenure, "accountResetBadge").visible && find(tenure, "accountResetLabel").text === "1 Fable", "the badge's label is on the row")
     check(tenure.resetBadge.dim && !find(tenure, "accountResetAction").enabled, "an omp reset is dimmed and not applied here")
-    check(proxied.resetBadge !== null && proxied.resetBadge.label === "2 resets" && find(proxied, "accountResetAction").enabled,
+    check(proxied.resetBadge !== null && proxied.resetBadge.label === "2" && find(proxied, "accountResetAction").enabled,
       "a proxied Codex reset can be applied here")
     check(empty.resetBadge === null && !find(empty, "accountResetBadge").visible, "no badge without usable resets")
     // The Use button and the reset chip never share space: where both show, they sit side by side on every row.
@@ -326,16 +328,22 @@ ShellRoot {
     // The group card gives every limit the same leftover verdict as its limit card.
     check(find(groupLeftover, "tankVerdict").text === "65% left over · use 27%/day",
       "a group card's leftover is the verdict: " + find(groupLeftover, "tankVerdict").text)
-    // Coming up: the banked reset expires first, then the limit resets, then the subscription ends.
-    var coming = [find(comingUp, "comingUpItem-0"), find(comingUp, "comingUpItem-1"), find(comingUp, "comingUpItem-2")]
-    check(comingUp.visible && coming[0] && coming[0].text === "Banked reset expires" && coming[0].day !== "", "the banked reset expires first: " + (coming[0] ? coming[0].text : "(none)"))
-    check(justReset.visible && find(justReset, "comingUpItem-0") && find(justReset, "comingUpItem-0").text.indexOf("Weekly limit resets") === 0,
-      "a reset passed since the reading stays listed: " + (find(justReset, "comingUpItem-0") ? find(justReset, "comingUpItem-0").text : "(none)"))
-    check(coming[1] && coming[1].text.indexOf("Weekly limit resets") === 0, "then the limit resets: " + (coming[1] ? coming[1].text : "(none)"))
-    check(coming[2] && coming[2].text === "Subscription ends" && find(comingUp, "comingUpItem-3") === null, "the subscription ends last")
-    // An ended subscription has nothing coming up: the list hides.
-    var ended = create("ComingUpList.qml", { width: 420, nowSeconds: now, account: login("old", { subscription: { ended: true } }) })
-    check(!ended.visible && find(ended, "comingUpItem-0") === null, "an ended subscription has nothing coming up")
+    // Banked resets: a row per kind, a solid coin for a full reset; past three coins the stack becomes a count.
+    var fullKind = find(claudeResets, "bankedResetKind-0"), fableKind = find(claudeResets, "bankedResetKind-1")
+    check(claudeResets.visible && fullKind && fullKind.name === "Full reset" && fullKind.stateText === "ready" && find(fullKind, "bankedResetCoin-0").full,
+      "the reset usable now comes first and reads as full: " + (fullKind ? fullKind.name + " " + fullKind.stateText : "(none)"))
+    check(fullKind.leftText === "1 day left" && fullKind.dayText.indexOf("expires ") === 0 && find(fullKind, "bankedResetCoin-0").soon,
+      "a kind says how long it lasts and its last day: " + fullKind.leftText + " " + fullKind.dayText)
+    check(fableKind && fableKind.name === "5 × Fable only" && fableKind.stateText === "later" && find(fableKind, "bankedResetCoin-0").label === "F"
+      && find(fableKind, "bankedResetCoin-1") === null, "a tall stack is one coin and a count: " + (fableKind ? fableKind.name : "(none)"))
+    check(find(claudeResets, "bankedResetNote").text === "Apply in omp: omp usage reset" && !find(claudeResets, "bankedResetApply").visible,
+      "resets applied elsewhere say where")
+    check(find(find(codexResets, "bankedResetKind-0"), "bankedResetCoin-1") !== null && find(codexResets, "bankedResetKind-1") === null,
+      "Codex resets are one kind, a coin each")
+    find(codexResets, "bankedResetApply").clicked()
+    check(applies === 1, "Apply asks for the confirmation")
+    var none = create("BankedResets.qml", { width: 420, nowSeconds: now, account: login("none", {}) })
+    check(!none.visible, "no resets, no section")
     // omp's routing: its next account and why; the switch point only when drain decides; one warning; no block without omp.
     check(find(ompPair, "ompRoutingLine-0").text === "Next session: Work · first in omp's order.",
       "omp's next account and why: " + find(ompPair, "ompRoutingLine-0").text)
@@ -468,7 +476,16 @@ ShellRoot {
         root.check(w.runwayVisible && w.runway.gap > 0, "both logins run out before the reset: a gap")
         w.selectProviderId("kimi")
         root.check(!w.accountOverview && w.detail === w.provider, "a single account keeps the provider layout")
-        root.check(w.limitCards.count === 2 && w.headline.text !== "", "its cards and headline are as before")
+        root.check(w.limitCards.count === 2 && w.headline.figure !== "", "its cards and headline are as before")
+        // The large answer: used up, the tightest limit, all lasting, or nothing when the reading is past its resets.
+        function answer(used, resetsIn) {
+          var line = w.headlineFor({ id: "kimi", status: "ok", windows: [Object.assign(root.weekly(used), { resetsAt: Date.now() / 1000 + resetsIn, samples: [] })] })
+          return line.figure + "|" + line.caption + "|" + line.urgent
+        }
+        root.check(answer(100, 7300).indexOf("Used up|weekly limit · back in 2h") === 0, "a limit already reached: " + answer(100, 7300))
+        root.check(answer(95, 3600) === "95% used|of the weekly limit · lasts until it resets|true", "a tight limit that lasts is not on track: " + answer(95, 3600))
+        root.check(answer(10, 3600) === "On track|every limit lasts until it resets|false", "a limit with room: " + answer(10, 3600))
+        root.check(answer(95, -60) === "||false", "a reading past its reset answers nothing: " + answer(95, -60))
         // The detail lives in the panel's popup: walk it from its content root.
         var content = w.accountList
         while (content.parent) content = content.parent

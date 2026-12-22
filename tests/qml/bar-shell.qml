@@ -76,11 +76,12 @@ ShellRoot {
     return item
   }
 
-  // The day Coming up gives the subscription's end, "" while it does not list one.
+  // The day the detail gives for the subscription's end, "" while it gives none.
   function listedEnd() {
-    var items = namedChildren(panelRoot(), "comingUpItem-", [])
-    for (var i = 0; i < items.length; i++) if (items[i].text === "Subscription ends") return items[i].day
-    return ""
+    var meta = namedChild(panelRoot(), "accountDetailMeta")
+    var text = meta ? String(meta.text) : ""
+    var at = text.indexOf(" · ends ")
+    return at < 0 ? "" : text.slice(at + 8)
   }
 
   function namedChildren(item, prefix, out) {
@@ -561,7 +562,7 @@ ShellRoot {
       return true
     },
     function () {
-      // The panel lists the end date under Coming up: "D Mon", with the year only when it is not this year.
+      // The detail says when the account ends: "D Mon", with the year only when it is not this year.
       var year = new Date().getFullYear()
       var endsOn = JSON.parse(widget.settings.subscriptionEnds).claude.personal.split("-").map(Number)
       var endDate = new Date(endsOn[0], endsOn[1] - 1, endsOn[2])

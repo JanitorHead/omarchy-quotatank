@@ -237,8 +237,8 @@ ShellRoot {
       assertEqual(proxyWidget.accountList.view.count, 3, "three separate Codex account rows are rendered")
       assertTrue(proxyWidget.accountOverview, "proxy defaults to account overview")
       assertEqual(proxyWidget.accountMode, "together", "proxy accounts are used together")
-      var expectedAccounts = { "0": { remaining: 20, resets: "" }, "1": { remaining: 55, resets: "1 reset" },
-        "2": { remaining: 90, resets: "2 resets" } }
+      var expectedAccounts = { "0": { remaining: 20, resets: "" }, "1": { remaining: 55, resets: "1" },
+        "2": { remaining: 90, resets: "2" } }
       proxyWidget.proxyAccounts.forEach(function (account) {
         var id = String(account.accountId)
         var expected = expectedAccounts[id]

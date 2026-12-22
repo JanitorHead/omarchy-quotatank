@@ -137,6 +137,7 @@ Column {
     UsageTabs {
       id: dimensions
       objectName: "costBreakdownMode"
+      segmented: true
       visible: root.modes.length > 1
       options: root.modes
       value: root.mode

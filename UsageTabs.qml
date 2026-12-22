@@ -14,29 +14,35 @@ Controls.TabBar {
   property string fontFamily: Style.font.family
   property real fontSize: Style.font.bodySmall
   property var motion: null
+  // A choice inside a page: a filled switch, so it does not read as another row of page tabs.
+  property bool segmented: false
   signal changed(string value)
 
   // The indicator only slides once the tabs have been laid out, so opening the panel draws it in place.
   property bool settled: false
   Component.onCompleted: Qt.callLater(function() { root.settled = true })
 
-  implicitHeight: Style.spacing.controlHeight + Style.spacing.sm
-  spacing: Style.spacing.md
+  implicitHeight: segmented ? Style.spacing.controlHeight - Style.spacing.sm : Style.spacing.controlHeight + Style.spacing.sm
+  spacing: segmented ? 0 : Style.spacing.md
   currentIndex: {
     for (var i = 0; i < options.length; i++)
       if (options[i].value === value) return i
     return -1
   }
   // One accent indicator that slides to the chosen tab.
-  background: Item {
+  background: Rectangle {
+    radius: root.segmented ? Style.cornerRadius : 0
+    color: root.segmented ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.05) : "transparent"
+
     Rectangle {
       visible: root.currentItem !== null
       x: (root.contentItem ? root.contentItem.x - (Number(root.contentItem.contentX) || 0) : 0)
         + (root.currentItem ? root.currentItem.x : 0)
       width: root.currentItem ? root.currentItem.width : 0
       anchors.bottom: parent.bottom
-      height: Style.space(2)
-      color: Commons.Color.accent
+      height: root.segmented ? parent.height : Style.space(2)
+      radius: root.segmented ? Style.cornerRadius : 0
+      color: root.segmented ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.18) : Commons.Color.accent
 
       // A NumberAnimation, not an XAnimator: the view can change while the panel is closed, and an
       // animator does not run without frames, which left the indicator under the previous tab.
@@ -73,10 +79,10 @@ Controls.TabBar {
       width: implicitWidth
       height: root.height
       implicitHeight: root.height
-      leftPadding: Style.spacing.md
-      rightPadding: Style.spacing.md
-      topPadding: Style.spacing.sm
-      bottomPadding: Style.spacing.md
+      leftPadding: root.segmented ? Style.spacing.xl : Style.spacing.md
+      rightPadding: leftPadding
+      topPadding: root.segmented ? 0 : Style.spacing.sm
+      bottomPadding: root.segmented ? 0 : Style.spacing.md
       Accessible.name: text
 
       contentItem: PlainText {

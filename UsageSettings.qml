@@ -86,13 +86,13 @@ Column {
   readonly property var moreSignIns: UsageLogic.filterProviders(sections.moreSignIns, providerFilter)
   readonly property var moreKeys: UsageLogic.filterProviders(sections.moreKeys, providerFilter)
   readonly property var pages: [
-    { id: "sources", title: "Sources", summary: sourcesSummary() },
-    { id: "providers", title: "Providers", summary: providersSummary() },
-    { id: "bar", title: "Menu bar", summary: menuBarSummary() },
-    { id: "alerts", title: "Alerts", summary: alertsSummary() },
-    { id: "display", title: "Display", summary: displaySummary() },
-    { id: "costs", title: "Costs", summary: costsSummary() },
-    { id: "advanced", title: "Advanced", summary: "Reads limits every " + Math.round(Number(value("refreshIntervalSec", 900)) / 60) + " min" }
+    { id: "sources", icon: "\u{f048b}", title: "Sources", summary: sourcesSummary() },
+    { id: "providers", icon: "\u{f06a9}", title: "Providers", summary: providersSummary() },
+    { id: "bar", icon: "\u{f1513}", title: "Menu bar", summary: menuBarSummary() },
+    { id: "alerts", icon: "\u{f009a}", title: "Alerts", summary: alertsSummary() },
+    { id: "display", icon: "\u{f03d8}", title: "Display", summary: displaySummary() },
+    { id: "costs", icon: "\u{f01c1}", title: "Costs", summary: costsSummary() },
+    { id: "advanced", icon: "\u{f062e}", title: "Advanced", summary: "Reads limits every " + Math.round(Number(value("refreshIntervalSec", 900)) / 60) + " min" }
   ]
   readonly property string pageTitle: {
     if (setupStep > 0) return "Setup · " + setupStep + " of " + setupPages.length
@@ -622,6 +622,7 @@ Column {
         objectName: "settingsPage-" + modelData.id
         title: modelData.title
         summary: modelData.summary
+        icon: modelData.icon
         onOpened: root.open(modelData.id)
       }
     }
@@ -1155,7 +1156,7 @@ Column {
         radius: root.providerCardRadius
         color: dragging ? Style.hoverFillFor(root.foreground, Commons.Color.accent, root.urgent)
           : Style.normalFillFor(root.foreground, Commons.Color.accent, root.urgent)
-        borderSpec: Border.controlSpec(dragging ? "hover-cursor" : "normal", root.foreground, Commons.Color.accent, root.urgent)
+        borderSpec: Border.flat(dragging ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.7) : "transparent", Style.spacing.hairline)
 
         Column {
           id: rowContent
@@ -2610,6 +2611,7 @@ Column {
   // One index entry: title, what it is set to, and a chevron. Enter or a click opens it.
   component PageRow: Rectangle {
     id: pageRow
+    property string icon: ""
     property string title: ""
     property string summary: ""
     signal opened()
@@ -2626,9 +2628,21 @@ Column {
     onActiveFocusChanged: if (activeFocus) root.revealRequested(this)
     HoverHandler { id: pageHover }
     TapHandler { onTapped: pageRow.opened() }
+    PlainText {
+      id: pageIcon
+      anchors.left: parent.left
+      anchors.leftMargin: Style.spacing.lg
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(20)
+      horizontalAlignment: Text.AlignHCenter
+      text: pageRow.icon
+      color: pageRow.activeFocus || pageHover.hovered ? Commons.Color.accent : Qt.darker(root.foreground, 1.3)
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.iconLarge
+    }
     Column {
       id: pageText
-      anchors.left: parent.left
+      anchors.left: pageIcon.right
       anchors.right: pageChevron.left
       anchors.leftMargin: Style.spacing.lg
       anchors.rightMargin: Style.spacing.md
@@ -3550,7 +3564,7 @@ Column {
   }
 
   function displaySummary() {
-    return (quotaMode === "Remaining" ? "% left" : "% used") + " · " + (value("providerColors", false) === true ? "Brand colors" : "Theme colors")
+    return (quotaMode === "Remaining" ? "% left" : "% used") + (value("providerColors", false) === true ? " · Provider colors" : "")
       + " · " + UsageLogic.meterStyle(String(value("meterStyle", "projection"))).label + " meters"
       + (value("liveFigure", false) === true ? " · Live figures" : "")
       + (value("hideAccountEmails", true) !== false ? " · Emails hidden" : "")

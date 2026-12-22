@@ -251,7 +251,7 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
   const badgeNow = 1000000;
   const fable = badgeAccount({}, [fableWindow(88), weeklyWindow(60)]);
   assert.deepEqual(plain(context.accountResetBadge(fable, 25, badgeNow)),
-    { label: "1 Fable", tooltip: fableTooltip + "\nApply in omp: omp usage reset", dim: true, actionable: false });
+    { label: "1 Fable", tooltip: fableTooltip + "\nApply in omp: omp usage reset", full: false, soon: false, dim: true, actionable: false });
   assert.equal(context.accountResetBadge(badgeAccount({}, [fableWindow(25)]), 25, badgeNow).dim, false, "at the warning threshold: not dimmed");
   assert.equal(context.accountResetBadge(badgeAccount({}, [fableWindow(10)]), 25, badgeNow).dim, false, "critical: not dimmed");
   const claudeFable = { id: "fable-1m-an-intentionally-long-model-label-weekly", label: "Fable 1M - an intentionally long model label weekly", remaining: 88 };
@@ -267,7 +267,7 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
     resetCreditsUsableExpiresAt: dec10, resetCreditsLaterGroups: [{ count: 2, clears: ["Fable weekly"], expiresAt: mar9 }] }, [weeklyWindow(60)]);
   assert.deepEqual(plain(context.accountResetLines(mixed, 1920974400)), ["1 usable now · weekly and Fable weekly · expires 10 Dec",
     "2 later · Fable weekly · expire 9 Mar 2031"]);
-  assert.equal(context.accountResetBadge(mixed, 25, 1920974400).label, "1 reset", "a reset that clears more than Fable is not a Fable reset");
+  assert.equal(context.accountResetBadge(mixed, 25, 1920974400).label, "1", "a reset that clears more than Fable is not a Fable reset");
   const newYear2030 = 1893499200;
   assert.deepEqual(plain(context.accountResetLines(badgeAccount({ resetCreditsLaterGroups: undefined }, []), newYear2030)),
     ["1 usable now · Fable weekly · expires 9 Mar", "1 later"],
@@ -301,14 +301,36 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
     resetCreditsClears: ["5-hour"], resetCreditsUsable: true };
   const sessionAccount = (windows) => ({ ...provider("claude", 40), origin: "omp", credits: { resetCreditsAvailable: 1, ...session }, windows });
   assert.deepEqual(plain(context.accountResetBadge(sessionAccount([{ id: "session", label: "5-hour limit", remaining: 80 }]), 25, badgeNow)),
-    { label: "1 reset", tooltip: "1 banked reset\n1 usable now · 5-hour · expires 9 Mar 2030\nApply in omp: omp usage reset",
-      dim: true, actionable: false });
+    { label: "1", tooltip: "1 banked reset\n1 usable now · 5-hour · expires 9 Mar 2030\nApply in omp: omp usage reset",
+      full: false, soon: false, dim: true, actionable: false });
   const codex = { ...provider("codex", 55), accountId: "reset-account", credits: { resetCreditsAvailable: 2 },
     proxy: { id: "p-00000001", name: "CLIProxyAPI" } };
-  assert.deepEqual(plain(context.accountResetBadge(codex, 25, badgeNow)), { label: "2 resets", tooltip: "2 banked resets", dim: false, actionable: true },
+  const kinds = (account) => plain(context.accountResetKinds(account, badgeNow)).map((k) => [k.name, k.label, k.ready, k.later, k.left, k.soon]);
+  const long = (label, id) => ({ id, label, windowSeconds: 604800, remaining: 40 });
+  const bothWeeks = [{ id: "session", label: "5-hour limit", windowSeconds: 18000, remaining: 40 }, long("Weekly limit", "weekly"), long("Fable 1M weekly", "fable-weekly")];
+  const lasting = (clears, seconds) => badgeAccount({ resetCreditsClears: clears, resetCreditsUsableExpiresAt: badgeNow + seconds,
+    resetCreditsLater: 0, resetCreditsLaterGroups: [] }, bothWeeks);
+  assert.deepEqual(plain(context.accountResetKinds(badgeAccount({}, bothWeeks), badgeNow)).map((k) => [k.name, k.label, k.ready, k.later]),
+    [["Fable only", "F", 1, 1]], "resets of one kind and last day share a row, whether usable now or later");
+  assert.deepEqual(kinds(lasting(["weekly", "Fable weekly"], 2 * 86400)), [["Full reset", "", 1, 0, "2 days left", true]],
+    "a reset that clears every long limit is full, and its last three days are soon");
+  assert.deepEqual(kinds(lasting(["weekly"], 40 * 86400)), [["Weekly only", "7d", 1, 0, "40 days left", false]],
+    "a weekly reset that leaves the Fable limit is not full");
+  assert.deepEqual(kinds(lasting(["5-hour"], 5 * 3600)), [["5-hour only", "5h", 1, 0, "5h 0m left", true]]);
+  assert.deepEqual(kinds(lasting(["5-hour", "Fable weekly"], 86400)), [["5-hour + Fable only", "", 1, 0, "1 day left", true]]);
+  const mixedKinds = kinds(badgeAccount({ resetCreditsClears: ["weekly", "Fable weekly"], resetCreditsUsableExpiresAt: badgeNow + 86400 * 9,
+    resetCreditsLater: 3 }, bothWeeks));
+  assert.deepEqual(mixedKinds.map((k) => k.slice(0, 4)), [["Full reset", "", 1, 0], ["Fable only", "F", 0, 1], ["Reset", "", 0, 2]],
+    "waiting resets a reading does not name come last");
+  const lastDay = context.accountResetBadge(lasting(["weekly", "Fable weekly"], 86400), 25, badgeNow);
+  assert.deepEqual([lastDay.full, lastDay.soon, lastDay.dim], [true, true, false], "the row's coin tells a full reset, and its last days are never dimmed");
+  assert.deepEqual(kinds(codex), [["Reset", "", 2, 0, "", false]], "Codex does not say what a reset clears nor when it expires");
+  assert.deepEqual(kinds({ ...codex, credits: { resetCreditsAvailable: 0 } }), [], "no reset, no coin");
+  assert.deepEqual(kinds({ ...codex, status: "error" }), [], "a failed reading shows none");
+  assert.deepEqual(plain(context.accountResetBadge(codex, 25, badgeNow)), { label: "2", tooltip: "2 banked resets", full: false, soon: false, dim: false, actionable: true },
     "Codex has no usable-now split: its count shows");
   assert.deepEqual(plain(context.accountResetBadge(resetAccount, 25, badgeNow)),
-    { label: "2 resets", tooltip: "2 banked resets\nApply through CLIProxyAPI.", dim: false, actionable: false },
+    { label: "2", tooltip: "2 banked resets\nApply through CLIProxyAPI.", full: false, soon: false, dim: false, actionable: false },
     "a native Codex row shows its count; CLIProxyAPI applies it");
   assert.equal(context.accountResetBadge(badgeAccount({ resetCreditsUsableNow: 0 }, []), 25, badgeNow), null, "later resets alone show no badge");
   assert.equal(context.accountResetBadge({ ...codex, credits: { resetCreditsAvailable: 0 } }, 25, badgeNow), null);
@@ -2254,47 +2276,6 @@ console.log("1.10 Custom account names: passed");
   assert.equal(context.accountLeftover(full, NOW), null, "no leftover for the account that will use it all");
 }
 console.log("1.9 Leftover at the reset: passed");
-// comingUpItems: the next limit reset (with its leftover), the banked-reset expiry and the subscription end, by date.
-{
-  // Local noon, so each day below is the same local day in every time zone.
-  const noon = new Date(1970, 0, 12, 12).getTime() / 1000;
-  const reset = { id: "weekly", label: "Weekly limit", used: 40, remaining: 60, windowSeconds: WEEK, resetsAt: noon + 3 * DAY, samples: [] };
-  const monthly = { id: "monthly", label: "Monthly limit", used: 10, remaining: 90, windowSeconds: 4 * WEEK, resetsAt: noon + 20 * DAY, samples: [] };
-  const full = { windows: [monthly, reset], credits: { resetCreditsExpiresAt: noon + 10 * DAY },
-    subscription: { endsAt: noon + 30 * DAY, endsOn: "1970-02-10", source: "manual", ended: false } };
-  const items = asJson(context.comingUpItems(full, noon));
-  assert.deepEqual(items.map((item) => item.kind), ["reset", "banked", "end"], "date order");
-  assert.equal(items[0].at, noon + 3 * DAY, "the next reset is the earliest one");
-  assert.equal(items[0].day, "15 Jan");
-  assert.equal(items[0].text, "Weekly limit resets");
-  assert.deepEqual([items[1].day, items[1].text], ["22 Jan", "Banked reset expires"]);
-  assert.deepEqual([items[2].day, items[2].text], ["10 Feb", "Subscription ends"], "the end date is the manual day, not the instant");
-  assert.deepEqual(asJson(context.comingUpItems({ windows: [monthly, reset] }, noon)), [], "a reset alone is already on its limit");
-  // A provider's end straight from the reader carries only the instant: 1 h 46 min before local noon on 11 Feb,
-  // so it is listed on 11 Feb in every time zone.
-  const providerEnd = asJson(context.comingUpItems({ ...full, subscription: { endsAt: noon + 30 * DAY - 6400, source: "provider" } }, noon));
-  assert.equal(providerEnd[2].day, "11 Feb", "a provider end without a day is still listed");
-  const early = asJson(context.comingUpItems({ ...full, credits: { resetCreditsExpiresAt: noon + DAY } }, noon));
-  assert.deepEqual(early.map((item) => item.kind), ["banked", "reset", "end"], "an earlier banked expiry comes first");
-  const ended = { windows: [], subscription: { endsAt: noon + DAY, endsOn: "1970-01-02", source: "manual", ended: true } };
-  assert.equal(context.comingUpItems(ended, noon).length, 0, "an ended subscription lists nothing");
-  assert.equal(context.comingUpItems(null, noon).length, 0, "no account lists nothing");
-  // A limit under a day (a 5-hour window) is not listed: it resets too often to name.
-  const fiveHour = { id: "five", label: "5-hour limit", used: 10, remaining: 90, windowSeconds: 5 * 3600, resetsAt: noon + 3600, samples: [] };
-  assert.deepEqual(asJson(context.comingUpItems({ ...full, windows: [fiveHour] }, noon)).map((item) => item.kind), ["banked", "end"],
-    "a 5-hour reset is not listed");
-  assert.equal(asJson(context.comingUpItems({ ...full, windows: [fiveHour, reset, monthly] }, noon))[0].at, noon + 3 * DAY,
-    "the next reset is the next day-long one");
-  // A reset that passed after the reading stays listed until the next reading; its leftover is the one at the live clock.
-  const justPassed = { id: "weekly", label: "Weekly limit", used: 40, remaining: 60, windowSeconds: WEEK, resetsAt: noon + 60, samples: [] };
-  const livePassed = noon + 120;
-  const passing = { ...full, windows: [justPassed] };
-  const stillListed = asJson(context.comingUpItems(passing, livePassed, noon));
-  assert.deepEqual(stillListed.map((item) => item.kind), ["reset", "banked", "end"], "a reset that passed after the reading stays listed");
-  assert.deepEqual(asJson(context.comingUpItems(passing, livePassed, noon + 90)).map((item) => item.kind), ["banked", "end"],
-    "a reset that passed before the reading is not listed");
-}
-console.log("1.9 Coming up list: passed");
 
 // ---- 1.9 QmlBar ----
 {
