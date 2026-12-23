@@ -8595,6 +8595,8 @@ OMP_WINDOW_SECONDS = {"5h": FIVE_HOURS, "1d": ONE_DAY, "7d": SEVEN_DAYS, "1w": S
 # A native reading that failed this way has no account to show beside omp's.
 OMP_UNREAD_KINDS = frozenset({"no_credentials", "cli_unavailable"})
 OMP_SIGN_IN_AGAIN = "Signed out of omp on this computer. Sign in again there."
+# The `source` of a reading omp made, also of an account whose own failed reading it stands in for.
+OMP_SOURCE = "omp usage report"
 OMP_NOT_SET_UP = "omp is installed but not set up on this computer."
 # What omp reports when its data cannot be read, or cannot be merged (merge_omp_safely).
 OMP_UNREADABLE = "omp usage returned unreadable data."
@@ -8759,7 +8761,7 @@ def omp_time(value: Any) -> str:
 
 def omp_entry(provider_id: str, account_id: str, email: Any) -> dict[str, Any]:
     entry = base_provider(provider_id)
-    entry.update(source="omp usage report", origin="omp", authCommand="", accountId=account_id, label="",
+    entry.update(source=OMP_SOURCE, origin="omp", authCommand="", accountId=account_id, label="",
                  account=omp_text(email, 254), active=False, primary=False)
     return entry
 
@@ -9122,6 +9124,36 @@ def computer_answer(payload: Any, provider_ids: list[str]) -> dict[str, Any]:
             "omp": {key: omp[key] for key in ("local", "installed", "localAccounts", "signedOut", "version") if key in omp}}
 
 
+def provider_without_omp(provider: dict[str, Any]) -> dict[str, Any] | None:
+    """The provider's result from its own readings alone, without what omp read or added; None when omp read it all."""
+    readings = [reading for reading in readings_of(provider)
+                if reading.get("origin") != "omp" and reading.get("source") != OMP_SOURCE]
+    if not readings:
+        return None
+    for reading in readings:
+        for key in ("origins", "ompAccountId", "policy", "pool"):
+            reading.pop(key, None)
+    if len(readings) == 1:
+        for key in ("active", "primary", "accountCount"):
+            readings[0].pop(key, None)
+        return readings[0]
+    lead = next((index for index, reading in enumerate(readings) if reading.get("active")), None)
+    if lead is None:
+        lead = next((index for index, reading in enumerate(readings) if reading.get("status") == "ok"), 0)
+        readings[lead]["active"] = True
+    summary = summarize_accounts(readings, lead)
+    if "accountSwitch" in provider:
+        summary["accountSwitch"] = provider["accountSwitch"]
+    return summary
+
+
+def answer_without_omp(answer: dict[str, Any]) -> dict[str, Any]:
+    """A saved answer from when omp was read there, now that it is not."""
+    providers = [own for own in map(provider_without_omp, answer["providers"]) if own is not None]
+    omp = {key: answer["omp"][key] for key in ("installed", "version") if key in answer["omp"]}
+    return {**answer, "providers": providers, "omp": {"local": "off", **omp}}
+
+
 def read_computer(computer_id: str, host: str, provider_ids: list[str], timeout: float, omp_local: bool,
                   state_dir: Path | None) -> dict[str, Any]:
     """One computer's answer: fresh, else its last good one marked stale, else the failure alone."""
@@ -9144,7 +9176,7 @@ def read_computer(computer_id: str, host: str, provider_ids: list[str], timeout:
             state.update(status="stale", readAt=str(saved["readAt"]))
         except (OSError, ValueError, KeyError, TypeError, quotatank_remote.RemoteFailure):
             return {**state, "providers": [], "installed": [], "detected": [], "omp": {}}
-        return {**state, **answer}
+        return {**state, **(answer if omp_local else answer_without_omp(answer))}
     read_at = now_iso()
     try:
         atomic_write_json(path, {"readAt": read_at, "answer": answer})

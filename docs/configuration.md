@@ -314,7 +314,7 @@ Refresh intervals above one hour mark short limits `No recent data`, because the
 
 ## omp (Oh My Pi)
 
-**Settings → Sources** has a **Read omp** switch for each computer where omp is installed, with how many accounts it has there and how many of those it is signed out of. Turning one off leaves the others, and that computer's own sign-ins, as they are. omp's sessions still count in Costs. An account omp is signed out of on one computer needs nothing from you while another source reads it: Limits shows that reading, with no notice.
+**Settings → Sources** has a **Read omp** switch for each computer where omp is installed, with how many accounts it has there and how many of those it is signed out of. Turning one off leaves the others, and that computer's own sign-ins, as they are, and takes effect even while that computer does not answer. omp's sessions still count in Costs. An account omp is signed out of on one computer needs nothing from you while another source reads it: Limits shows that reading, with no notice.
 
 **On this computer.** With `ompLocal` on and omp set up (its `~/.omp/agent/agent.db` exists), Quotatank runs `omp usage --json` with each refresh and merges omp's accounts into the providers it already reads: an account you also use directly appears once. omp names an account by its email; an API key in omp (OpenCode Go's, for one) names none, so it is recognised by its limits instead, when they reset at the same second as the reading Quotatank makes itself. omp's session files feed the live activity and Costs (projects, main sessions and subagents).
 

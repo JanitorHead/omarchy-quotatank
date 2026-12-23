@@ -14,6 +14,7 @@ All notable changes to this project will be documented here. The format follows
 ### Fixed
 
 - An account that omp is signed out of on one computer no longer carries a notice while another computer reads it.
+- With omp turned off, a computer that isn't answering no longer shows the accounts omp last read there.
 
 ## 3.4.0
 

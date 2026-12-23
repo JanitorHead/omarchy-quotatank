@@ -195,7 +195,7 @@ The payload always has a top-level `omp` object:
 
 Each computer runs this same collector as a reader, `usage-fetch.py --reader` with the same `--providers`, over `ssh` with keys only (`BatchMode=yes`), known host keys only (`StrictHostKeyChecking=yes`), an 8-second connection timeout and one shared connection per computer. It gets `--omp local` when `--computer-omp ID` (repeatable) names the computer, else `--omp off`; this computer's `--omp` does not reach it. A reader reads that computer alone: no `--computer`, no `--proxy`, no history. The readers live in `~/.cache/quotatank/readers/<bundle id>/` there, copied once per version, and each install renames a new `~/.cache/quotatank/claude-statusline.py` link to that version's hook over the old one, so the status line command set there never names a version; nothing is written outside `~/.cache/quotatank/`, and `scripts/computer-check.py --remove` deletes it. The destination is one argument after `--`, and no setting reaches the remote shell as text. A computer's answer is checked before use: unknown providers and odd shapes are left out.
 
-The last good answer is kept in `computers/<id>.json` in the state folder. When a computer does not answer, its last answer is used with `status: "stale"`, and each of its readings gets `stale: true` and `readAt`.
+The last good answer is kept in `computers/<id>.json` in the state folder. When a computer does not answer, its last answer is used with `status: "stale"`, and each of its readings gets `stale: true` and `readAt`. Without `--computer-omp` for that computer, what omp read or added there is left out of that answer.
 
 A computer's readings merge into this computer's, computers in order:
 

@@ -534,6 +534,35 @@ class UsageComputerTests(unittest.TestCase):
         self.assertEqual([provider["errorKind"] for provider in never["providers"]], ["no_credentials"],
                          "with no other source, this computer's own reading stays")
 
+    def test_omp_switched_off_for_a_computer_that_does_not_answer_drops_what_omp_read_there(self):
+        report = lambda provider, email: {"provider": provider, "metadata": {"email": email}, "limits": []}
+        document = {"reports": [report("anthropic", "me@example.com"), report("anthropic", "omp@example.com"),
+                                report("openai-codex", "dev@example.com")], "disabledCredentials": []}
+        down = remote.RemoteFailure("unreachable", "devbox cannot be reached from here: is it on and online?")
+        on = frozenset({self.IDS["devbox"]})
+        accounts = lambda payload: {provider["id"]: [entry["account"] for entry in usage.readings_of(provider)]
+                                    for provider in payload["providers"]}
+        failed = reading("claude", "me@example.com", status="error", errorKind="network", message="Claude did not answer.")
+        signed_out = usage.error_provider("codex", "no_credentials", "Codex is not signed in.")
+        two = [dict(reading("claude", email), accountId=email, active=email.startswith("me"), origin="omarchy")
+               for email in ("me@example.com", "work@example.com")]
+        for name, claude, own in (("its own sign-in", reading("claude", "me@example.com", 42), ["me@example.com"]),
+                                  ("two logins", usage.summarize_accounts(two, 0), ["me@example.com", "work@example.com"]),
+                                  ("a failed sign-in omp stood in for", failed, [""])):
+            with self.subTest(name):
+                providers, _count, read = usage.merge_omp_safely([claude, signed_out], ["claude", "codex"], ("ok", "", document))
+                self.assertEqual(read[0], "ok")
+                there = answer(*providers, omp={"local": "ok", "installed": True, "localAccounts": 3, "signedOut": 0})
+                before = accounts(self.payload({}, {"devbox": there}, omp_computers=on))
+                self.assertIn("omp@example.com", before["claude"])
+                self.assertEqual(before["codex"], ["dev@example.com"])
+
+                payload = self.payload({}, {"devbox": down})
+                self.assertEqual(accounts(payload), {"claude": own, "codex": [""]})
+                self.assertNotIn('"omp', json.dumps(payload["providers"]), "no origin, id or source of omp's is left")
+                self.assertEqual(payload["computers"][0]["omp"], {"local": "off", "installed": True})
+                self.assertEqual(accounts(self.payload({}, {"devbox": down}, omp_computers=on)), before, "on again, they are back")
+
     def test_stale_and_stand_in_readings_add_nothing_to_the_history(self):
         fresh = reading("codex", "dev@example.com", 5)
         stale = reading("codex", "dev@example.com", 5, stale=True, readAt="2030-01-15T12:00:00Z")
