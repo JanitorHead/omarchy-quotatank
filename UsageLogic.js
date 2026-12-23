@@ -623,6 +623,8 @@ function usedForWindow(provider, selector) {
 // - Longer limits (weekly, monthly) follow the average so far this window blended with the last
 //   24 hours. The average already counts nights and days off, so one busy hour does not predict a
 //   weekly run-out and a quiet weekend does not hide a heavy week.
+// A long limit reset ahead of time (a banked reset) keeps its reset date, so its window counts from that reset
+// (limitStart).
 // `samples` is the window's [epoch, used] series; each value holds until the next.
 var PACE_MIN_ELAPSED_FRACTION = 0.02
 var PACE_SHORT_WINDOW_SECONDS = 24 * 60 * 60  // at most this long: projected from the recent rate
@@ -631,6 +633,7 @@ var PACE_IDLE_SECONDS = 60 * 60           // no increase for this long: idle, no
 var PACE_MIN_OBSERVED_SECONDS = 10 * 60   // less observed time than this: still collecting
 var PACE_DAY_SECONDS = 24 * 60 * 60
 var LEFTOVER_MIN_POINTS = 5               // less left over than this: not worth a line
+var EARLY_RESET_MIN_FALL = 10             // points a long limit falls, to under half, when it was reset early
 
 // Half-life of the recent rate for a short window: an eighth of the window, 15 minutes to 2 hours
 // (about 40 minutes for a 5-hour session).
@@ -642,6 +645,29 @@ function finiteOrNull(value) {
   if (value === null || value === undefined || value === "") return null
   var number = Number(value)
   return isFinite(number) ? number : null
+}
+
+// When the use a limit counts began, in epoch seconds: its window's start or, for a limit longer than a day that was
+// reset early since, that reset. Only the samples (oldest first) tell: the use falls to under half. The reset counts
+// from the last reading before the fall, the earliest it can have been. Null without a window.
+function limitStart(row) {
+  var resetsAt = finiteOrNull(row ? row.resetsAt : null)
+  var seconds = finiteOrNull(row ? row.windowSeconds : null)
+  if (resetsAt === null || seconds === null || seconds <= 0) return null
+  var start = resetsAt - seconds
+  if (seconds <= PACE_SHORT_WINDOW_SECONDS) return start
+  var list = listOrEmpty(row.samples)
+  var lastStamp = null
+  var lastValue = 0
+  for (var i = 0; i < list.length; i++) {
+    var stamp = isListLike(list[i]) ? finiteOrNull(list[i][0]) : null
+    var value = isListLike(list[i]) ? finiteOrNull(list[i][1]) : null
+    if (stamp === null || value === null || stamp < start || stamp >= resetsAt) continue
+    if (lastStamp !== null && lastValue - value >= EARLY_RESET_MIN_FALL && value < lastValue / 2) start = lastStamp + 1
+    lastStamp = stamp
+    lastValue = value
+  }
+  return start
 }
 
 // Burn of one window over its own samples, weighted toward the newest. Returns null when the
@@ -719,11 +745,12 @@ function paceForWindow(row, nowSeconds) {
   if (windowSeconds === null || windowSeconds <= 0 || resetsAt === null || now === null || used === null) return null
 
   var untilReset = Math.max(0, resetsAt - now)
-  var elapsed = clamp(windowSeconds - untilReset, 0, windowSeconds)
-  var windowStart = resetsAt - windowSeconds
+  var windowStart = limitStart(row)
+  var span = resetsAt - windowStart
+  var elapsed = clamp(span - untilReset, 0, span)
   var result = {
     used: used,
-    expected: 100 * elapsed / windowSeconds,
+    expected: 100 * elapsed / span,
     known: false,
     exhausted: false,
     method: windowSeconds > PACE_SHORT_WINDOW_SECONDS ? "average" : "recent",
@@ -4360,9 +4387,8 @@ function forecastText(forecast, mode, clock, leftover) {
 // When a window's use first reached `used` in its current window, from its samples. Null when the
 // samples do not show it: never reached, or already past it at the first sample of the window.
 function firstCrossing(row, used) {
-  var resetsAt = finiteOrNull(row && row.resetsAt)
-  var seconds = finiteOrNull(row && row.windowSeconds)
-  var start = resetsAt !== null && seconds !== null ? resetsAt - seconds : -Infinity
+  var start = limitStart(row)
+  if (start === null) start = -Infinity
   var list = listOrEmpty(row && row.samples)
   var points = []
   for (var i = 0; i < list.length; i++) {

@@ -647,6 +647,27 @@ assert.equal(steady.runsOut, false, "a steady burn that lasts until reset is not
 const firstHours = context.paceForWindow(weekly(8, [], WEEK - 4 * HOUR), NOW);
 assert.equal(firstHours.runsOut, false, "8% in the first four hours is a day's use, not a run-out");
 
+// A banked reset applied mid-window empties the limit and leaves its reset date: use counts from that fall.
+{
+  const at = (hours) => NOW - hours * HOUR;
+  const half = (hours) => weekly(48, [...linear(weekStart, at(hours + 0.25), 100), ...linear(at(hours), NOW, 48)]);
+  const applied = context.paceForWindow(half(25), NOW);
+  assert.equal(applied.runsOut, true, "48% in the 25 hours since the reset is not a week's calm pace");
+  assert.ok(Math.abs(applied.etaSeconds - 52 / 48 * 25 * HOUR) < HOUR, "at that rate the rest lasts about 27 hours");
+  assert.ok(Math.abs(applied.expected - 100 * 25 / (25 + 84)) < 0.5, "even use is from the reset to the end of the window");
+  const calm = context.paceForWindow(half(80), NOW);
+  assert.equal(calm.runsOut, false, "the same 48% spread since the reset lasts");
+  assert.equal(context.paceForWindow(half(1), NOW).state, "starting", "right after it, the limit is as good as new");
+  // The computer slept across the reset: use counts from the last reading before it, the earliest it can have been.
+  const slept = context.paceForWindow(weekly(40, [...linear(weekStart, at(48), 90), ...holding(at(1), NOW, 40)]), NOW);
+  assert.ok(Math.abs(slept.expected - 100 * 48 / (48 + 84)) < 0.5, "a gap over the reset does not make its use look sudden");
+  // Not a reset: a rolling limit letting old use go, and a 5-hour limit.
+  const rolling = weekly(40, [...holding(weekStart, at(30), 60), ...holding(at(29.75), NOW, 40)]);
+  assert.equal(context.paceForWindow(rolling, NOW).expected, 50, "a partial fall keeps the window's own start");
+  assert.equal(context.limitStart(session(5, [[NOW - 2 * HOUR, 90], [NOW - HOUR, 5]])), sessionStart);
+  assert.equal(context.firstCrossing(half(25), 20) > at(25), true, "20% was passed after the reset, not in the use before it");
+}
+
 // Five-hour limits: the recent rate of the window's own samples.
 const burst = context.paceForWindow(session(50, [
   ...holding(sessionStart, NOW - HOUR, 10, 300),

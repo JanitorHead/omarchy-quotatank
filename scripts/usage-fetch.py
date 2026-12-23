@@ -8349,9 +8349,8 @@ def update_and_attach_history(
     readings = series_readings(providers)
     apply_stale_readings(good_readings, readings, stamp)
     good_readings_changed = remember_good_readings(good_readings, readings, stamp) or good_readings_dropped
-    # A stale reading repeats an old answer and a stand-in is another source's: neither is this reading's use.
-    changed = record_history(history, {key: reading for key, reading in readings.items()
-                                       if not reading.get("stale") and not reading.get("standIn")}, stamp)
+    # A stale reading repeats an old answer. A stand-in is recorded: it is the same account's use, read elsewhere.
+    changed = record_history(history, {key: reading for key, reading in readings.items() if not reading.get("stale")}, stamp)
     if prune_account_series(history, readings):
         changed = True
     accounts_of: dict[str, list[str]] = {}

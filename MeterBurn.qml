@@ -27,9 +27,9 @@ Item {
 
   // Time axis: the window from its start to the reset. Without a known span the history cannot be placed
   // in time; the line then spans the whole width up to the current use and draws no forecast.
-  readonly property real windowSeconds: model ? model.windowSeconds : 0
-  readonly property real windowStart: model && model.windowSeconds > 0 && model.resetsAt > 0 ? model.resetsAt - model.windowSeconds : 0
+  readonly property real windowStart: model ? model.windowStart : 0
   readonly property bool timed: windowStart > 0
+  readonly property real windowSeconds: timed ? model.resetsAt - windowStart : 0
   readonly property real nowShare: !model ? 0 : timed ? clamp01((model.nowSeconds - windowStart) / windowSeconds) : 1
   readonly property real used: model ? Math.max(0, Math.min(100, model.used)) : 0
 

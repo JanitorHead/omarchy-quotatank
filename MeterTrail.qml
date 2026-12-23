@@ -49,7 +49,7 @@ Item {
   function spentSince(samples, since, usedNow) {
     if (!model || model.exhausted || !(usedNow > 0)) return 0
     // Readings before the window's start belong to the previous window.
-    var windowStart = model.resetsAt > 0 && model.windowSeconds > 0 ? model.resetsAt - model.windowSeconds : -Infinity
+    var windowStart = model.windowStart > 0 ? model.windowStart : -Infinity
     var base = null
     if (since <= windowStart) base = 0
     else {

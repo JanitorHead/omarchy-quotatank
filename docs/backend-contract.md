@@ -96,7 +96,7 @@ window; `barWindowSecondary` does not, and never changes this contract.
 
 Percentages are numbers in the inclusive range 0–100. `resetsAt` is a Unix timestamp in seconds or `null`. `windowSeconds` is the known window duration or `null`. Additional windows require no UI schema change.
 
-Each window of a provider or account whose refresh succeeded may carry `samples`: rows of `[unixSeconds, used]` for that window, kept for seven days. The desktop uses them for pacing. Samples are not attached to windows of failed refreshes.
+Each window of a provider or account whose refresh succeeded may carry `samples`: rows of `[unixSeconds, used]` for that window, kept for seven days. The desktop uses them for pacing; in a window longer than a day, a fall of 10 points or more to under half is a reset applied early, and pacing counts from there. Samples are not attached to windows of failed refreshes. A stand-in's windows are sampled like any other: it is the same account, read elsewhere. A stale reading's are not.
 
 The provider history chart records the binding active quota window: the highest `used` percentage among the provider's current windows. For proxy pools this is independent of the last-used menubar account and prevents an idle model-specific window from hiding usage in another active window. Pacing never uses this maximum; it reads each window's own `samples`.
 

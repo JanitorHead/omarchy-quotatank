@@ -15,6 +15,8 @@ All notable changes to this project will be documented here. The format follows
 
 - An account that omp is signed out of on one computer no longer carries a notice while another computer reads it.
 - With omp turned off, a computer that isn't answering no longer shows the accounts omp last read there.
+- **The forecast counts from a banked reset.** After one was applied mid-week, `On track` and the pace still spread the new use over the whole week.
+- An account another computer reads for this one keeps its history, so its forecast, trend and `spending now` follow its real use.
 
 ## 3.4.0
 

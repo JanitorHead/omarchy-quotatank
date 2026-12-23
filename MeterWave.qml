@@ -69,7 +69,7 @@ Item {
   // The window's use as [[epoch seconds, used %], …] from its start (at 0, the reset) to the latest use.
   // With no readings the line runs straight from 0 to the current use, so every bar gets the same level.
   function historyPoints() {
-    var start = model.windowSeconds > 0 && model.resetsAt > 0 ? model.resetsAt - model.windowSeconds : -1
+    var start = model.windowStart > 0 ? model.windowStart : -1
     var list = model.samples || []
     var points = []
     for (var i = 0; i < list.length; i++) {

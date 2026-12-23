@@ -58,6 +58,8 @@ QtObject {
   readonly property var samples: window && Array.isArray(window.samples) ? window.samples : []
   readonly property real windowSeconds: window && isFinite(Number(window.windowSeconds)) ? Number(window.windowSeconds) : 0
   readonly property real resetsAt: window && isFinite(Number(window.resetsAt)) ? Number(window.resetsAt) : 0
+  // When the use shown began: the window's start, or a reset applied since. 0 without a window.
+  readonly property real windowStart: resetsAt > 0 && windowSeconds > 0 ? UsageLogic.limitStart(window) : 0
   readonly property real untilReset: forecast ? forecast.untilReset : 0
   // The short rate label a chip shows: "24%/h", "idle", "quiet" or "used up".
   readonly property string rateText: UsageLogic.rateChipText(forecast, live)

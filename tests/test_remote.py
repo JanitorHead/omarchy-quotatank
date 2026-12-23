@@ -484,6 +484,8 @@ class UsageComputerTests(unittest.TestCase):
         failed["account"] = "me@example.com"
         payload = self.payload({"claude": failed}, {"devbox": answer(copy.deepcopy(theirs))}, ids=("claude",))
         claude = payload["providers"][0]
+        for window in claude["windows"]:
+            self.assertEqual([used for _stamp, used in window.pop("samples")], [window["used"]], "its use is recorded here")
         fields = (set(theirs) | set(failed)) - {"id", "name", "authCommand", "account", "notice", "history"}
         self.assertEqual({key: claude.get(key) for key in fields}, {key: theirs.get(key) for key in fields})
 
@@ -563,18 +565,20 @@ class UsageComputerTests(unittest.TestCase):
                 self.assertEqual(payload["computers"][0]["omp"], {"local": "off", "installed": True})
                 self.assertEqual(accounts(self.payload({}, {"devbox": down}, omp_computers=on)), before, "on again, they are back")
 
-    def test_stale_and_stand_in_readings_add_nothing_to_the_history(self):
-        fresh = reading("codex", "dev@example.com", 5)
-        stale = reading("codex", "dev@example.com", 5, stale=True, readAt="2030-01-15T12:00:00Z")
-        stood_in = reading("claude", "me@example.com", 7, standIn={"id": "c-00000001", "name": "devbox"})
+    def test_a_stand_in_is_recorded_as_the_accounts_use_and_a_stale_reading_is_not(self):
+        there = {"id": "c-00000001", "name": "devbox"}
         stamp = 1_900_000_000
-        usage.update_and_attach_history([fresh], self.state, now=stamp)
-        for step in (1, 2):
-            usage.update_and_attach_history([json.loads(json.dumps(stale)), json.loads(json.dumps(stood_in))],
-                                            self.state, now=stamp + step * 600)
+        usage.update_and_attach_history([reading("codex", "dev@example.com", 5)], self.state, now=stamp)
+        for step, used in ((1, 7), (2, 9)):
+            stale = reading("codex", "dev@example.com", 5, stale=True, readAt="2030-01-15T12:00:00Z")
+            old = reading("kimi", "me@example.com", 5, stale=True, readAt="2030-01-15T12:00:00Z", standIn=there)
+            stood_in = reading("claude", "me@example.com", used, standIn=there)
+            usage.update_and_attach_history([stale, old, stood_in], self.state, now=stamp + step * 600)
         history = json.loads((self.state / "history.json").read_text())
         self.assertEqual([row[0] for row in history["providers"]["codex"]], [stamp], "only the fresh reading counts")
-        self.assertEqual(history["providers"].get("claude", []), [])
+        self.assertEqual(history["providers"].get("kimi", []), [], "nor does another computer's last reading")
+        self.assertEqual(stood_in["windows"][0]["samples"], [[stamp + 600, 7], [stamp + 1200, 9]])
+        self.assertEqual(stood_in["activity"]["lastIncreaseAt"], stamp + 1200)
 
     def test_detected_providers_include_every_computers(self):
         payload = self.payload({}, {"devbox": answer(detected=("codex", "kimi"))}, ids=("codex",))
