@@ -8159,9 +8159,10 @@ def note_owner(history: dict[str, Any], key: str, reading: dict[str, Any]) -> tu
     same = not differs("account", known, owner) and not differs("plan", known, owner)
     if differs("account", known, owner):
         history["resets"].pop(key, None)
-    merged = {name: owner[name] or known.get(name, "") for name in owner}
-    history["owners"][key] = merged
-    return same, merged != known
+    else:
+        owner = {name: owner[name] or known.get(name, "") for name in owner}
+    history["owners"][key] = owner
+    return same, owner != known
 
 
 def mark_early_reset(marks: dict[str, dict[str, float]], window: dict[str, Any], series: list[list[float]],
@@ -8468,8 +8469,10 @@ def update_and_attach_history(
     readings = series_readings(providers)
     apply_stale_readings(good_readings, readings, stamp)
     good_readings_changed = remember_good_readings(good_readings, readings, stamp) or good_readings_dropped
+    # A history from before 3.5 names no owners: the saved reading does.
+    owners = {**{key: reading_owner(saved["reading"]) for key, saved in good_readings.items()}, **history["owners"]}
     changed = record_history(history, {key: reading for key, reading in readings.items()
-                                       if records_use(reading, history["owners"].get(key, {}))}, stamp)
+                                       if records_use(reading, owners.get(key, {}))}, stamp)
     if prune_account_series(history, readings):
         changed = True
     accounts_of: dict[str, list[str]] = {}

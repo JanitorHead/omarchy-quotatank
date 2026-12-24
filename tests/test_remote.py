@@ -591,6 +591,23 @@ class UsageComputerTests(unittest.TestCase):
         history = json.loads((self.state / "history.json").read_text())
         self.assertEqual([row[1] for row in history["windows"]["codex"]["weekly"]], [10, 11])
 
+    def test_whose_use_a_stand_in_is_after_an_update_and_after_another_login(self):
+        there = {"id": "c-00000001", "name": "devbox"}
+        stamp = 1_900_000_000
+        path = self.state / "history.json"
+
+        def read(minutes, *fields, **named):
+            usage.update_and_attach_history([reading("codex", *fields, **named)], self.state, now=stamp + minutes * 60)
+            return [row[1] for row in json.loads(path.read_text())["windows"]["codex"]["weekly"]]
+
+        read(0, "dev@example.com", 10, "Plus")
+        history = json.loads(path.read_text())
+        del history["owners"], history["resets"]  # as 3.4 left it
+        path.write_text(json.dumps(history))
+        self.assertEqual(read(10, "dev@example.com", 80, "Team", standIn=there), [10])
+        self.assertEqual(read(20, "work@example.com", 20), [10, 20], "another login, whose plan is not known")
+        self.assertEqual(read(30, "work@example.com", 26, "Pro", standIn=there), [10, 20, 26], "it has not the first one's plan")
+
     def test_a_saved_reading_omp_made_goes_with_its_switch(self):
         """Offline, with omp off where it made the reading: only the other sources' last readings come back."""
         def here(status, **fields):
