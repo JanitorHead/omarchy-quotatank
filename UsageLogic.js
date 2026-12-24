@@ -2984,13 +2984,16 @@ function ompLocalChanges(settings, on) {
   return { ompLocal: on, sources: JSON.stringify(parseSources(settings)) }
 }
 
-// The changes a restored backup makes (scripts/backup.py's answer). One from before 3.5 that had omp off had it off on
-// every computer, also on those that stay from the current settings.
+// The changes a restored backup makes (scripts/backup.py's answer). When this computer's switch comes back without the
+// sources, the computers that stay keep their own choices (ompLocalChanges), unless the backup is from before 3.5 and
+// had omp off: that was off everywhere.
 function restoredChanges(settings, response) {
-  if (response.ompOffEverywhere !== true) return response.settings
+  var restored = response.settings
+  if (restored.ompLocal === undefined || restored.sources !== undefined) return restored
   var list = parseSources(settings)
-  list.forEach(function(entry) { if (entry.kind === "computer") entry.omp = false })
-  return Object.assign({}, response.settings, { sources: JSON.stringify(list) })
+  if (response.ompOffEverywhere === true)
+    list.forEach(function(entry) { if (entry.kind === "computer") entry.omp = false })
+  return Object.assign({}, restored, { sources: JSON.stringify(list) })
 }
 
 // usage-fetch.py flags: omp on this computer (the backend reports when omp is missing) and on each other computer
@@ -4691,7 +4694,7 @@ function eventNoticeText(event, provider, names, clock, manual) {
       + " reset at " + clock(event.at) + "."
   }
   if (event.kind === "omp-expired")
-    return who(event.accountId).replace(/^./, function (c) { return c.toUpperCase() }) + " is signed out of omp on "
+    return who(event.accountId).replace(/^an account$/, "An account") + " is signed out of omp on "
       + (event.where || "this computer") + ". Sign in again there."
   return ""
 }

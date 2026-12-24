@@ -314,9 +314,11 @@ class EarlyResetTests(AccountHistoryTestCase):
     """A long limit that falls and keeps its reset date was reset ahead of time; its use counts from that fall."""
     HOUR = 3600
 
-    def read(self, hour: float, used: float, resets_at: float | None, seconds: int = usage.SEVEN_DAYS) -> int | None:
+    def read(self, hour: float, used: float, resets_at: float | None, seconds: int = usage.SEVEN_DAYS,
+             account: str = "", plan: str = "") -> float | None:
         """This reading's `usedSince`, in hours from NOW."""
         provider = usage.base_provider("claude")
+        provider.update(account=account, plan=plan)
         provider["windows"] = [usage.make_window("limit", "Limit", used, resets_at, seconds)]
         usage.update_and_attach_history([provider], self.state, int(NOW + hour * self.HOUR))
         since = provider["windows"][0].get("usedSince")
@@ -332,6 +334,29 @@ class EarlyResetTests(AccountHistoryTestCase):
     def test_a_reset_during_a_gap_is_seen_however_much_was_used_since(self) -> None:
         end = NOW + 72 * self.HOUR
         self.assertEqual([self.read(0, 90, end), self.read(20, 47, end)], [None, 0])
+
+    def test_a_reset_with_little_used_before_it_is_kept(self) -> None:
+        end = NOW + 72 * self.HOUR
+        self.assertEqual([self.read(hour, used, end) for hour, used in ((0, 14), (1, 2), (2, 5), (3, 9))], [None, 0, 0, 0])
+
+    def test_another_login_or_plan_with_the_same_date_is_no_reset(self) -> None:
+        end = NOW + 72 * self.HOUR
+        week = usage.SEVEN_DAYS
+        self.assertEqual([self.read(0, 90, end, week, "me@example.com", "Pro"), self.read(1, 30, end, week, "me@example.com", "Max"),
+                          self.read(2, 32, end, week, "work@example.com", "Max") and None], [None, None, None])
+        self.assertIsNone(self.read(3, 5, end, week, "me@example.com", "Max"))
+        self.read(4, 80, end, week, "me@example.com", "Max")
+        self.assertEqual(self.read(5, 1, end, week, "", ""), 4, "a reading that names nobody is the same login's")
+        self.assertIsNone(self.read(6, 1, end, week, "work@example.com", "Max"), "its reset goes with the login")
+        self.assertNotIn("example.com", (self.state / "history.json").read_text())
+
+    def test_a_damaged_mark_costs_nothing(self) -> None:
+        end = NOW + 72 * self.HOUR
+        self.read(0, 90, end)
+        history = json.loads((self.state / "history.json").read_text())
+        history["resets"]["claude"]["limit"]["before"] = 90
+        (self.state / "history.json").write_text(json.dumps(history))
+        self.assertIsNone(self.read(1, 91, end))
 
     def test_what_is_not_a_reset_keeps_the_windows_start(self) -> None:
         end = NOW + 72 * self.HOUR

@@ -585,7 +585,7 @@ class UsageComputerTests(unittest.TestCase):
         there = {"id": "c-00000001", "name": "devbox"}
         stamp = 1_900_000_000
         usage.update_and_attach_history([reading("codex", "dev@example.com", 10, "Plus")], self.state, now=stamp)
-        for step, plan, used in ((1, "Team", 80), (2, "Plus", 11)):
+        for step, plan, used in ((1, "Team", 80), (150, "Team", 85), (151, "Plus", 11)):  # past the saved reading's day
             usage.update_and_attach_history([reading("codex", "dev@example.com", used, plan, standIn=there)], self.state,
                                             now=stamp + step * 600)
         history = json.loads((self.state / "history.json").read_text())

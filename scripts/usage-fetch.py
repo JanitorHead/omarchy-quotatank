@@ -7936,6 +7936,7 @@ def empty_history() -> dict[str, Any]:
         "providers": {provider_id: [] for provider_id in PROVIDER_ORDER},
         "windows": {},
         "resets": {},
+        "owners": {},
     }
 
 
@@ -8048,6 +8049,10 @@ def load_history(path: Path) -> dict[str, Any]:
         checked = {window_id: mark for window_id, mark in checked.items() if "resetsAt" in mark}
         if checked:
             result["resets"][key] = checked
+    owners = raw.get("owners")
+    for key, owner in (owners.items() if isinstance(owners, dict) else ()):
+        if isinstance(owner, dict) and all(isinstance(owner.get(name), str) for name in ("account", "plan")):
+            result["owners"][key] = {name: owner[name] for name in ("account", "plan")}
     return result
 
 
@@ -8121,6 +8126,7 @@ def window_sample(window: Any) -> tuple[str, float] | None:
 # A limit longer than a day that is reset ahead of time (a banked reset) falls and keeps its reset date. A rolling limit
 # that lets old use go moves the date with it, and another login brings its own.
 EARLY_RESET_MIN_FALL = 10
+RESET_UNDONE_POINTS = 2  # a reading this close to the use before the fall: the low one was wrong
 RESET_DATE_TOLERANCE_SECONDS = 120
 # What history keeps of a long window, under `resets`: its reset date, when its use began again (`usedSince`) and,
 # until the reading after the fall confirms it, the use before the fall and the start it replaced.
@@ -8132,10 +8138,37 @@ def same_reset_date(mark: dict[str, float] | None, window: dict[str, Any]) -> bo
     return mark is not None and resets_at is not None and abs(mark["resetsAt"] - resets_at) <= RESET_DATE_TOLERANCE_SECONDS
 
 
+def reading_owner(reading: dict[str, Any]) -> dict[str, str]:
+    """Whose use a reading is, "" for what it does not say. The account is kept as a digest: it is only compared."""
+    account = str(reading.get("account") or "").strip().lower()
+    return {"account": hashlib.sha256(account.encode()).hexdigest()[:12] if account else "",
+            "plan": str(reading.get("plan") or "").strip().lower()}
+
+
+def differs(name: str, one: dict[str, str], other: dict[str, str]) -> bool:
+    return bool(one.get(name) and other.get(name)) and one[name] != other[name]
+
+
+def note_owner(history: dict[str, Any], key: str, reading: dict[str, Any]) -> tuple[bool, bool]:
+    """Keep whose use the series under `key` is, as this side's own readings say it. Another login takes the marks of
+    early resets with it. Returns whether the owner is still the same (login and plan), and whether anything changed."""
+    known = history["owners"].get(key, {})
+    if reading.get("standIn"):
+        return True, False
+    owner = reading_owner(reading)
+    same = not differs("account", known, owner) and not differs("plan", known, owner)
+    if differs("account", known, owner):
+        history["resets"].pop(key, None)
+    merged = {name: owner[name] or known.get(name, "") for name in owner}
+    history["owners"][key] = merged
+    return same, merged != known
+
+
 def mark_early_reset(marks: dict[str, dict[str, float]], window: dict[str, Any], series: list[list[float]],
-                     used: float) -> bool:
+                     used: float, same_owner: bool) -> bool:
     """Note in `marks` whether this reading, not yet in `series`, shows the window reset ahead of time. Its use then
-    counts from the last reading before the fall, the earliest the reset can have been. True when a mark changed."""
+    counts from the last reading before the fall, the earliest the reset can have been. A fall with another login or
+    plan is not one. True when a mark changed."""
     window_id = window["id"]
     old = marks.get(window_id)
     resets_at, seconds = number(window.get("resetsAt")), number(window.get("windowSeconds"))
@@ -8145,12 +8178,13 @@ def mark_early_reset(marks: dict[str, dict[str, float]], window: dict[str, Any],
         marks[window_id] = {"resetsAt": int(resets_at)}
         return True
     mark = {name: old[name] for name in ("resetsAt", "usedSince") if name in old}
-    if "before" in old and used > old["before"] - EARLY_RESET_MIN_FALL:
+    if "before" in old and used >= old["before"] - RESET_UNDONE_POINTS:
         # The next reading is back where it was: the low one was wrong.
-        del mark["usedSince"]
+        mark.pop("usedSince", None)
         if "earlier" in old:
             mark["usedSince"] = old["earlier"]
-    elif series and series[-1][1] - used >= EARLY_RESET_MIN_FALL and series[-1][0] > resets_at - seconds:
+    elif (same_owner and series and series[-1][1] - used >= EARLY_RESET_MIN_FALL
+            and series[-1][0] > resets_at - seconds):
         if "usedSince" in mark:
             mark["earlier"] = mark["usedSince"]
         mark.update(usedSince=series[-1][0], before=series[-1][1])
@@ -8209,12 +8243,14 @@ def record_history(history: dict[str, Any], readings: dict[str, dict[str, Any]],
         windows = reading.get("windows")
         if reading.get("status") != "ok" or not isinstance(windows, list):
             continue
+        same_owner, owner_changed = note_owner(history, key, reading)
+        changed = changed or owner_changed
         for window in windows:
             sample = window_sample(window)
             if sample is None:
                 continue
             series = history["windows"].setdefault(key, {}).setdefault(sample[0], [])
-            if mark_early_reset(history["resets"].setdefault(key, {}), window, series, sample[1]):
+            if mark_early_reset(history["resets"].setdefault(key, {}), window, series, sample[1], same_owner):
                 changed = True
             if record_window_sample(series, stamp, sample[1]):
                 changed = True
@@ -8234,7 +8270,7 @@ def encoded_size(value: Any) -> int:
 def drop_series(history: dict[str, Any], key: str) -> int:
     """Remove every series under `key`. Returns at most the number of bytes this takes off the saved file."""
     saved = 0
-    for section in (history["providers"], history["windows"], history["resets"]):
+    for section in (history["providers"], history["windows"], history["resets"], history["owners"]):
         if key in section:
             saved += encoded_size({key: section.pop(key)}) - 2
     return saved
@@ -8395,17 +8431,16 @@ def remember_good_readings(good_readings: dict[str, dict[str, Any]], readings: d
     return remembered
 
 
-def records_use(reading: dict[str, Any], saved: dict[str, Any] | None) -> bool:
+def records_use(reading: dict[str, Any], owner: dict[str, str]) -> bool:
     """Whether a reading adds to its account's history. A stale one repeats an old answer. Another computer's stand-in
     is the same account's use, read elsewhere, unless its plan is not the one the account had here: one email can have
     two subscriptions (a personal and a team one), and a failed sign-in does not say which is its own."""
     if reading.get("stale"):
         return False
     stand_in_from = reading.get("standIn")
-    if not stand_in_from or str(stand_in_from.get("id")).startswith("p-") or saved is None:
+    if not stand_in_from or str(stand_in_from.get("id")).startswith("p-"):
         return True  # A proxy names plans its own way.
-    plans = {str(row.get("plan") or "").strip().lower() for row in (reading, saved["reading"])}
-    return len(plans) == 1 or "" in plans
+    return not differs("plan", reading_owner(reading), owner)
 
 
 def read_by_omp(reading: dict[str, Any]) -> bool:
@@ -8434,7 +8469,7 @@ def update_and_attach_history(
     apply_stale_readings(good_readings, readings, stamp)
     good_readings_changed = remember_good_readings(good_readings, readings, stamp) or good_readings_dropped
     changed = record_history(history, {key: reading for key, reading in readings.items()
-                                       if records_use(reading, good_readings.get(key))}, stamp)
+                                       if records_use(reading, history["owners"].get(key, {}))}, stamp)
     if prune_account_series(history, readings):
         changed = True
     accounts_of: dict[str, list[str]] = {}

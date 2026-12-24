@@ -1462,8 +1462,12 @@ console.log("Provider setup: passed");
   const after = { ...ownSwitch(true), ...context.restoredChanges(ownSwitch(true), restored) };
   assert.deepEqual(Array.from(context.ompUsageArguments(after)), [], "restored off, off everywhere");
   assert.equal(context.sourcesOf(after, "computer").length, context.sourcesOf(ownSwitch(true), "computer").length);
-  assert.deepEqual(plain(context.restoredChanges(ownSwitch(true), { settings: { ompLocal: false } })), { ompLocal: false },
-    "a newer backup's switch is this computer's alone");
+  for (const [now, then, expected] of [[true, false, ["--computer-omp", "c-00000001"]], [false, true, ["--omp", "local"]]]) {
+    const before = withComputers({ ompLocal: now });
+    const merged = { ...before, ...context.restoredChanges(before, { settings: { ompLocal: then } }) };
+    assert.deepEqual(Array.from(context.ompUsageArguments(merged)), expected, "a newer backup's switch is this computer's alone");
+  }
+  assert.deepEqual(plain(context.restoredChanges(ownSwitch(true), { settings: { quotaMode: "Used" } })), { quotaMode: "Used" });
   const stillOff = context.ompLocalChanges(withComputers({ ompLocal: false }), true);
   assert.deepEqual(Array.from(context.ompUsageArguments(stillOff)), ["--omp", "local"], "and switching it on here does not turn them on");
   assert.equal(context.computersSummary(withComputers(), payload), "devbox · devbox not answering");
@@ -2068,6 +2072,8 @@ console.log("omp settings, live feed and account modes: passed");
     "Team is signed out of omp on this computer. Sign in again there.");
   assert.equal(context.eventNoticeText({ ...expired.events[0], where: "devbox" }, ompAccount("error"), {}, clock, false),
     "An account is signed out of omp on devbox. Sign in again there.");
+  assert.equal(context.eventNoticeText(expired.events[0], ompAccount("error"), { "omp-0123456789ab": "me@example.com" }, clock, false),
+    "me@example.com is signed out of omp on this computer. Sign in again there.", "a name stays as it is written");
   assert.equal(context.accountEvents(expired.state, [ompAccount("error")], NOW + 1800, 25).events.length, 0, "said once");
 
   // An ended subscription: one line that says so, an error ring, and the bottom of the list.

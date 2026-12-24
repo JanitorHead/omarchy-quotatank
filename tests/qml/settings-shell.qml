@@ -157,16 +157,15 @@ ShellRoot {
       check(shown("ompLocal").visible && text("ompLocalNote") === "", "switched off, it stays to be switched on, without more words")
       host({ ompLocal: true })
       form.usagePayload = payload({ local: "missing", accounts: 0 })
-      check(!shown("sourceThisComputer").visible, "without omp there is nothing to choose")
+      form.lastPayload = null
       form.page = ""
-      form.usagePayload = null
       form.page = "sources"
       check(shown("sourceThisComputer").visible && text("ompLocalNote") === "looking for it…", "before the first read, omp's row holds its place")
       form.usagePayload = payload({ local: "missing", accounts: 0 })
       check(shown("sourceThisComputer").visible && text("ompLocalNote") === "not installed", "and keeps it when there is no omp")
       form.page = ""
       form.page = "sources"
-      check(!shown("sourceThisComputer").visible, "the next visit does without it")
+      check(!shown("sourceThisComputer").visible, "the next visit does without it: there is nothing to choose")
       form.usagePayload = payload({ local: "unused", installed: true, message: "omp is installed but not set up on this computer." })
       check(text("ompLocalNote") === "not signed in to anything" && !shown("ompLocalProblem").visible, "omp without its own state: " + text("ompLocalNote"))
       form.usagePayload = payload({ local: "error", message: "omp usage did not finish in time." })
