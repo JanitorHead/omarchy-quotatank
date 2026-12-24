@@ -96,7 +96,9 @@ window; `barWindowSecondary` does not, and never changes this contract.
 
 Percentages are numbers in the inclusive range 0–100. `resetsAt` is a Unix timestamp in seconds or `null`. `windowSeconds` is the known window duration or `null`. Additional windows require no UI schema change.
 
-Each window of a provider or account whose refresh succeeded may carry `samples`: rows of `[unixSeconds, used]` for that window, kept for seven days. The desktop uses them for pacing; in a window longer than a day, a fall of 10 points or more to under half is a reset applied early, and pacing counts from there. Samples are not attached to windows of failed refreshes. A stand-in's windows are sampled like any other: it is the same account, read elsewhere. A stale reading's are not.
+Each window of a provider or account whose refresh succeeded may carry `samples`: rows of `[unixSeconds, used]` for that window, kept for seven days. The desktop uses them for pacing. Samples are not attached to windows of failed refreshes. A stand-in's windows are sampled like any other: it is the same account, read elsewhere. Another computer's stand-in with a different plan than the account's last reading here (one email, two subscriptions) is not, and neither is a stale reading.
+
+A window longer than a day carries `usedSince` (Unix seconds) once it was reset ahead of time, as a banked reset does: its use fell by 10 points or more while `resetsAt` stayed (within two minutes). It is the time of the last reading before the fall, and pacing counts from there instead of from the window's start. A fall that moves the date (a rolling limit, another login) is not a reset, and one the next reading undoes is forgotten. `history.json` keeps it under `resets` until the window's date changes, past the seven days of samples.
 
 The provider history chart records the binding active quota window: the highest `used` percentage among the provider's current windows. For proxy pools this is independent of the last-used menubar account and prevents an idle model-specific window from hiding usage in another active window. Pacing never uses this maximum; it reads each window's own `samples`.
 
@@ -184,10 +186,10 @@ The payload always has a top-level `omp` object:
 
 ```json
 "omp": {"local": "ok", "message": "", "accounts": 3, "localAccounts": 3, "signedOut": 0,
-        "installed": true, "version": "18.11.0"}
+        "installed": true}
 ```
 
-`local` is `off`, `ok`, `missing` (omp is not on `PATH`), `unused` (omp is on `PATH` but has not set itself up; message "omp is installed but not set up on this computer.") or `error`. `message` is the fixed sentence for the `local` state and never quotes omp's output or the token. `accounts` counts the omp accounts merged for the requested providers, and `localAccounts` counts what omp reported for them, disabled sign-ins included; `signedOut` is how many of them are only disabled sign-ins. `installed` tells whether omp is on `PATH`, whatever the flags. `version` is present when `--omp local` ran omp and it told its version.
+`local` is `off`, `ok`, `missing` (omp is not on `PATH`), `unused` (omp is on `PATH` but has not set itself up; message "omp is installed but not set up on this computer.") or `error`. `message` is the fixed sentence for the `local` state and never quotes omp's output or the token. `accounts` counts the omp accounts merged for the requested providers, and `localAccounts` counts the accounts this computer's omp has for them, each once, disabled sign-ins included; `signedOut` is how many of them are only disabled sign-ins. `installed` tells whether omp is on `PATH`, whatever the flags.
 
 ## Other computers
 

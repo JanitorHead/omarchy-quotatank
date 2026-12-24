@@ -341,7 +341,7 @@ The proxy's Codex, Kimi, and Antigravity accounts join the providers you monitor
 
 ### omp
 
-Nothing needs setting up: with omp signed in here or on another computer you added, **Read omp** is on for that computer under **Settings → Sources**, with how many accounts it has. Turn it off where you don't use omp. The [configuration reference](https://github.com/JanitorHead/omarchy-quotatank/blob/main/docs/configuration.md#omp-oh-my-pi) has the details.
+Nothing needs setting up: with omp signed in here or on another computer you added, **Read omp** is on for that computer under **Settings → Sources**, with how many accounts of your providers it has. Turn it off where you don't use omp. The [configuration reference](https://github.com/JanitorHead/omarchy-quotatank/blob/main/docs/configuration.md#omp-oh-my-pi) has the details.
 
 ### Cost history
 

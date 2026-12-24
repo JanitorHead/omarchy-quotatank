@@ -580,6 +580,33 @@ class UsageComputerTests(unittest.TestCase):
         self.assertEqual(stood_in["windows"][0]["samples"], [[stamp + 600, 7], [stamp + 1200, 9]])
         self.assertEqual(stood_in["activity"]["lastIncreaseAt"], stamp + 1200)
 
+    def test_a_stand_in_with_another_plan_is_not_the_accounts_use(self):
+        """One email, two subscriptions: the failed sign-in does not say which one it is."""
+        there = {"id": "c-00000001", "name": "devbox"}
+        stamp = 1_900_000_000
+        usage.update_and_attach_history([reading("codex", "dev@example.com", 10, "Plus")], self.state, now=stamp)
+        for step, plan, used in ((1, "Team", 80), (2, "Plus", 11)):
+            usage.update_and_attach_history([reading("codex", "dev@example.com", used, plan, standIn=there)], self.state,
+                                            now=stamp + step * 600)
+        history = json.loads((self.state / "history.json").read_text())
+        self.assertEqual([row[1] for row in history["windows"]["codex"]["weekly"]], [10, 11])
+
+    def test_a_saved_reading_omp_made_goes_with_its_switch(self):
+        """Offline, with omp off where it made the reading: only the other sources' last readings come back."""
+        def here(status, **fields):
+            entry = reading("claude", "me@example.com", 20, status=status, accountId="main", origin="signin", **fields)
+            return entry
+        failure = {"errorKind": "network", "message": "Claude did not answer."}
+        for computer, on in (({}, frozenset({"c-00000001"})), ({"computer": {"id": "c-00000001", "name": "devbox"}}, frozenset({""}))):
+            for omp_read_on, expected in ((on, ["main"]), (on | {"", "c-00000001"}, ["main", "omp-1"])):
+                with self.subTest(computer=computer, on=omp_read_on), tempfile.TemporaryDirectory() as folder:
+                    omp = reading("claude", "work@example.com", 30, accountId="omp-1", origin="omp", **computer)
+                    usage.update_and_attach_history([usage.summarize_accounts([here("ok", active=True), omp], 0)],
+                                                    Path(folder), now=1_900_000_000)
+                    failed = usage.error_provider("claude", "network", failure["message"])
+                    usage.update_and_attach_history([failed], Path(folder), now=1_900_000_600, omp_read_on=omp_read_on)
+                    self.assertEqual([entry["accountId"] for entry in failed["accounts"]], expected)
+
     def test_detected_providers_include_every_computers(self):
         payload = self.payload({}, {"devbox": answer(detected=("codex", "kimi"))}, ids=("codex",))
         self.assertEqual(payload["detected"], ["codex", "kimi"])

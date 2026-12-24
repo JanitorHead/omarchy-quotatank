@@ -647,10 +647,12 @@ assert.equal(steady.runsOut, false, "a steady burn that lasts until reset is not
 const firstHours = context.paceForWindow(weekly(8, [], WEEK - 4 * HOUR), NOW);
 assert.equal(firstHours.runsOut, false, "8% in the first four hours is a day's use, not a run-out");
 
-// A banked reset applied mid-window empties the limit and leaves its reset date: use counts from that fall.
+// A banked reset applied mid-window empties the limit and leaves its reset date: use counts from `usedSince`, the last
+// reading before it.
 {
   const at = (hours) => NOW - hours * HOUR;
-  const half = (hours) => weekly(48, [...linear(weekStart, at(hours + 0.25), 100), ...linear(at(hours), NOW, 48)]);
+  const half = (hours) => ({ ...weekly(48, [...linear(weekStart, at(hours + 0.25), 100), ...linear(at(hours), NOW, 48)]),
+    usedSince: at(hours + 0.25) });
   const applied = context.paceForWindow(half(25), NOW);
   assert.equal(applied.runsOut, true, "48% in the 25 hours since the reset is not a week's calm pace");
   assert.ok(Math.abs(applied.etaSeconds - 52 / 48 * 25 * HOUR) < HOUR, "at that rate the rest lasts about 27 hours");
@@ -658,13 +660,9 @@ assert.equal(firstHours.runsOut, false, "8% in the first four hours is a day's u
   const calm = context.paceForWindow(half(80), NOW);
   assert.equal(calm.runsOut, false, "the same 48% spread since the reset lasts");
   assert.equal(context.paceForWindow(half(1), NOW).state, "starting", "right after it, the limit is as good as new");
-  // The computer slept across the reset: use counts from the last reading before it, the earliest it can have been.
-  const slept = context.paceForWindow(weekly(40, [...linear(weekStart, at(48), 90), ...holding(at(1), NOW, 40)]), NOW);
-  assert.ok(Math.abs(slept.expected - 100 * 48 / (48 + 84)) < 0.5, "a gap over the reset does not make its use look sudden");
-  // Not a reset: a rolling limit letting old use go, and a 5-hour limit.
-  const rolling = weekly(40, [...holding(weekStart, at(30), 60), ...holding(at(29.75), NOW, 40)]);
-  assert.equal(context.paceForWindow(rolling, NOW).expected, 50, "a partial fall keeps the window's own start");
-  assert.equal(context.limitStart(session(5, [[NOW - 2 * HOUR, 90], [NOW - HOUR, 5]])), sessionStart);
+  const fell = weekly(20, [...holding(weekStart, at(30), 60), ...holding(at(29.75), NOW, 20)]);
+  assert.equal(context.paceForWindow(fell, NOW).expected, 50, "a fall the backend does not call a reset keeps the window's start");
+  assert.equal(context.limitStart({ ...weekly(5, []), usedSince: weekStart - HOUR }), weekStart, "a reset before the window is not its start");
   assert.equal(context.firstCrossing(half(25), 20) > at(25), true, "20% was passed after the reset, not in the use before it");
 }
 
@@ -1009,7 +1007,7 @@ const manifestDefaults = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "
 for (const key of Object.keys(context.DEFAULT_SETTINGS))
   assert.equal(JSON.stringify(context.DEFAULT_SETTINGS[key]), JSON.stringify(manifestDefaults[key]), "reset default for " + key + " matches the manifest");
 const keyFileSettings = context.KEY_PROVIDER_IDS.map((id) => id + "KeyFile");
-for (const kept of ["sources", "mainComputer", ...keyFileSettings, "costPriceOverrides", "accountNames", "subscriptionEnds"])
+for (const kept of ["sources", "mainComputer", "ompLocal", ...keyFileSettings, "costPriceOverrides", "accountNames", "subscriptionEnds"])
   assert.ok(!(kept in context.DEFAULT_SETTINGS), kept + " survives a reset");
 assert.equal(context.changedFromDefaults({}).length, 0, "missing keys already read as defaults");
 assert.equal(context.changedFromDefaults({ quotaMode: "Remaining", barWindow: "auto", sources: '[{"id":"p-1a2b3c4d","kind":"proxy"}]' }).join(","), "quotaMode",
@@ -1459,6 +1457,13 @@ console.log("Provider setup: passed");
   assert.equal(offHere.ompLocal, false);
   assert.deepEqual(Array.from(context.ompUsageArguments(offHere)), ["--computer-omp", "c-00000001"],
     "switching omp off here leaves the other computers as they were");
+  // A backup from before 3.5 with omp off: the computers that stay lose it too, and only they.
+  const restored = { settings: { ompLocal: false }, ompOffEverywhere: true };
+  const after = { ...ownSwitch(true), ...context.restoredChanges(ownSwitch(true), restored) };
+  assert.deepEqual(Array.from(context.ompUsageArguments(after)), [], "restored off, off everywhere");
+  assert.equal(context.sourcesOf(after, "computer").length, context.sourcesOf(ownSwitch(true), "computer").length);
+  assert.deepEqual(plain(context.restoredChanges(ownSwitch(true), { settings: { ompLocal: false } })), { ompLocal: false },
+    "a newer backup's switch is this computer's alone");
   const stillOff = context.ompLocalChanges(withComputers({ ompLocal: false }), true);
   assert.deepEqual(Array.from(context.ompUsageArguments(stillOff)), ["--omp", "local"], "and switching it on here does not turn them on");
   assert.equal(context.computersSummary(withComputers(), payload), "devbox · devbox not answering");
@@ -1542,7 +1547,9 @@ console.log("Provider setup: passed");
   assert.deepEqual(row({ local: "ok", localAccounts: 3, signedOut: 0, accounts: 4 }), { shown: true, note: "3 accounts", problem: "" });
   assert.equal(row({ local: "ok", localAccounts: 1 }).note, "1 account");
   assert.equal(row({ local: "ok", localAccounts: 2, signedOut: 2 }).note, "2 accounts · 2 signed out");
-  assert.equal(row({ local: "ok", localAccounts: 0 }).note, "not signed in to anything");
+  assert.equal(row({ local: "ok", localAccounts: 0 }).note, "no accounts of your providers", "omp may be signed in to one not monitored");
+  assert.equal(row(null).note, "looking for it…");
+  assert.equal(row({ local: "missing" }).note, "not installed");
   assert.equal(row({ local: "unused", installed: true }).note, "not signed in to anything");
   assert.deepEqual(row({ local: "error", message: "omp usage did not finish in time." }),
     { shown: true, note: "", problem: "omp usage did not finish in time." });
@@ -2058,7 +2065,9 @@ console.log("omp settings, live feed and account modes: passed");
   const expired = context.accountEvents(ompSeed.state, [ompAccount("error")], NOW + 900, 25);
   assert.equal(expired.events.length, 1);
   assert.equal(context.eventNoticeText(expired.events[0], ompAccount("error"), { "omp-0123456789ab": "Team" }, clock, false),
-    "omp can no longer renew Team's sign-in. Sign in again in omp.");
+    "Team is signed out of omp on this computer. Sign in again there.");
+  assert.equal(context.eventNoticeText({ ...expired.events[0], where: "devbox" }, ompAccount("error"), {}, clock, false),
+    "An account is signed out of omp on devbox. Sign in again there.");
   assert.equal(context.accountEvents(expired.state, [ompAccount("error")], NOW + 1800, 25).events.length, 0, "said once");
 
   // An ended subscription: one line that says so, an error ring, and the bottom of the list.

@@ -21,7 +21,7 @@ args = parser.parse_args()
 
 generated = datetime.datetime.now(datetime.timezone.utc).isoformat()
 omp = {"local": "ok" if args.omp == "local" else "off", "message": "", "accounts": 3,
-       "localAccounts": 3 if args.omp == "local" else 0, "signedOut": 0, "version": "omp/18.10.3", "installed": True}
+       "localAccounts": 3 if args.omp == "local" else 0, "signedOut": 0, "installed": True}
 print(json.dumps({"schemaVersion": 1, "generatedAt": generated,
                   "providers": [{"id": "claude", "status": "ok", "windows": []}], "omp": omp,
                   "testRequest": {"argv": sys.argv[1:]}}))

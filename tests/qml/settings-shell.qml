@@ -79,7 +79,7 @@ ShellRoot {
     return { generatedAt: "2030-01-15T12:00:00Z", detected: [], installed: ["claude", "codex"], omp: omp,
       providers: providers || [{ id: "claude", status: "ok", plan: "Max" }, { id: "codex", status: "ok" }] }
   }
-  readonly property var ompFound: ({ local: "ok", version: "omp/18.10.3", localAccounts: 3, signedOut: 1, accounts: 3, installed: true })
+  readonly property var ompFound: ({ local: "ok", localAccounts: 3, signedOut: 1, accounts: 3, installed: true })
 
   Component.onCompleted: {
     form = create("UsageSettings.qml", { width: 420,
@@ -158,6 +158,15 @@ ShellRoot {
       host({ ompLocal: true })
       form.usagePayload = payload({ local: "missing", accounts: 0 })
       check(!shown("sourceThisComputer").visible, "without omp there is nothing to choose")
+      form.page = ""
+      form.usagePayload = null
+      form.page = "sources"
+      check(shown("sourceThisComputer").visible && text("ompLocalNote") === "looking for it…", "before the first read, omp's row holds its place")
+      form.usagePayload = payload({ local: "missing", accounts: 0 })
+      check(shown("sourceThisComputer").visible && text("ompLocalNote") === "not installed", "and keeps it when there is no omp")
+      form.page = ""
+      form.page = "sources"
+      check(!shown("sourceThisComputer").visible, "the next visit does without it")
       form.usagePayload = payload({ local: "unused", installed: true, message: "omp is installed but not set up on this computer." })
       check(text("ompLocalNote") === "not signed in to anything" && !shown("ompLocalProblem").visible, "omp without its own state: " + text("ompLocalNote"))
       form.usagePayload = payload({ local: "error", message: "omp usage did not finish in time." })
@@ -229,6 +238,7 @@ ShellRoot {
       form.usagePayload = there
       check(shown("computerOmp-0").visible && text("computerOmp-0Note") === "1 account" && shown("computerOmp-0Switch").checked,
         "omp there has its own switch: " + text("computerOmp-0Note"))
+      host({ ompLocal: true })
       shown("ompLocalSwitch").toggled()
       check(saved.ompLocal === false && shown("computerOmp-0Switch").checked, "omp off here leaves devbox's on")
       shown("computerOmp-0Switch").toggled()

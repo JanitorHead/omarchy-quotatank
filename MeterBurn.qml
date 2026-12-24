@@ -29,8 +29,8 @@ Item {
   // in time; the line then spans the whole width up to the current use and draws no forecast.
   readonly property real windowStart: model ? model.windowStart : 0
   readonly property bool timed: windowStart > 0
-  readonly property real windowSeconds: timed ? model.resetsAt - windowStart : 0
-  readonly property real nowShare: !model ? 0 : timed ? clamp01((model.nowSeconds - windowStart) / windowSeconds) : 1
+  readonly property real spanSeconds: timed ? model.resetsAt - windowStart : 0
+  readonly property real nowShare: !model ? 0 : timed ? clamp01((model.nowSeconds - windowStart) / spanSeconds) : 1
   readonly property real used: model ? Math.max(0, Math.min(100, model.used)) : 0
 
   // Where this pace takes the limit: the reset at the projected use, or the moment it reaches 100.
@@ -39,7 +39,7 @@ Item {
     if (!timed || !forecast || !(forecast.rate > 0) || forecast.projected === null || forecast.pace.exhausted) return null
     var runsOut = forecast.runsOut && forecast.runsOutAt !== null
     var at = runsOut ? forecast.runsOutAt : forecast.resetsAt
-    return { share: clamp01((at - windowStart) / windowSeconds), used: runsOut ? 100 : forecast.projected, runsOut: runsOut, at: at }
+    return { share: clamp01((at - windowStart) / spanSeconds), used: runsOut ? 100 : forecast.projected, runsOut: runsOut, at: at }
   }
 
   // Motion only while the account spends, on the shared clock.
@@ -68,7 +68,7 @@ Item {
         var stamp = Number(sample[0])
         var value = Number(sample[1])
         if (!isFinite(stamp) || !isFinite(value) || stamp < windowStart) continue
-        var share = Math.min(nowAt, (stamp - windowStart) / windowSeconds)
+        var share = Math.min(nowAt, (stamp - windowStart) / spanSeconds)
         var point = [share, Math.max(0, Math.min(100, value))]
         // Readings in the same pixel column collapse into the newest; the start point stays.
         if (result.length > 1 && (share - result[result.length - 1][0]) * columns < 0.75) result[result.length - 1] = point
@@ -97,7 +97,7 @@ Item {
     var x = Number(fraction) * width
     if (Math.abs(x - card.nowX) <= Style.space(4)) return nowText
     var share = clamp01((x - card.plotLeft) / card.plotWidth)
-    var at = windowStart + share * windowSeconds
+    var at = windowStart + share * spanSeconds
     if (share < nowShare) {
       // Every reading counts here, not one per pixel column as drawn.
       var points = usePoints(nowShare, 1e9)

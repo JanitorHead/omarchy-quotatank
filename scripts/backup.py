@@ -165,12 +165,23 @@ def inspect_backup(request: dict) -> dict:
     }
 
 
+def omp_covered_every_computer(plugin_version: str) -> bool:
+    """Before 3.5 `ompLocal` was one switch for every computer; since then it is this computer's."""
+    version = re.match(r"(\d+)\.(\d+)", plugin_version)
+    return version is not None and (int(version[1]), int(version[2])) < (3, 5)
+
+
 def restore_backup(request: dict) -> dict:
     """Key files are written only for references that survive the include selection, and only after validation."""
     include = include_option(request.get("include"))
     document = open_backup(request)
     settings, secrets = validate_document(document)
     kept, skipped = keep_known(settings)
+    omp_local = kept.get("ompLocal") is not False
+    for entry in kept.get("sources") or []:
+        # An entry from before 3.5 followed its own `ompLocal`, not the one it is restored beside.
+        if isinstance(entry, dict) and entry.get("kind") == "computer" and not isinstance(entry.get("omp"), bool):
+            entry["omp"] = omp_local
     selected = select_settings(kept, include)
     paths = write_key_files(referenced_indexes(selected), secrets)
     for holder, field, _setting in secret_slots(selected):
@@ -179,7 +190,11 @@ def restore_backup(request: dict) -> dict:
     if any(name in LEGACY_SETTINGS for name in selected):
         # The widget migrates legacy settings only while sourcesVersion is below 1, so reset it.
         selected["sourcesVersion"] = 0
-    return {"ok": True, "settings": serialize_settings(selected), "skipped": skipped}
+    response = {"ok": True, "settings": serialize_settings(selected), "skipped": skipped}
+    if (selected.get("ompLocal") is False and "sources" not in selected
+            and omp_covered_every_computer(document["pluginVersion"])):
+        response["ompOffEverywhere"] = True  # The computers that stay are the widget's to switch.
+    return response
 
 
 def open_backup(request: dict) -> dict:

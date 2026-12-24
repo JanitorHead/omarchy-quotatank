@@ -324,6 +324,27 @@ class GpgBackupTests(BackupTestCase):
         self.assertEqual((response["skipped"], set(response["settings"])), (2, set(self.sample_settings())))
         self.assertEqual(len(self.key_files()), 4)
 
+    def test_omp_off_before_it_had_a_switch_per_computer_stays_off_everywhere(self):
+        write_file(Path(backup.MANIFEST), json.dumps({"version": "3.4.0", "barWidget": {"defaults": {
+            "sources": "[]", "ompLocal": True, "sourcesVersion": 0}}}), 0o644)
+        entry = {"id": "c-00000001", "kind": "computer", "host": "devbox", "on": True}
+
+        def restored(version, include=None, **settings):
+            settings = {name: json.dumps(value) if name == "sources" else value for name, value in settings.items()}
+            self.write_document({**base_document(), "pluginVersion": version, "settings": settings, "secrets": []})
+            code, response = self.restore(include=include)
+            self.assertEqual((code, response["ok"]), (0, True))
+            rows = json.loads(response["settings"].get("sources", "[]"))
+            return [row["omp"] for row in rows], response.get("ompOffEverywhere", False)
+
+        self.assertEqual(restored("3.4.0", sources=[entry], ompLocal=False), ([False], False))
+        self.assertEqual(restored("3.4.0", {"preferences": False}, sources=[entry], ompLocal=False), ([False], False))
+        self.assertEqual(restored("3.4.0", sources=[entry]), ([True], False), "the backup's own default, not today's switch")
+        self.assertEqual(restored("3.4.0", {"keys": False}, sources=[entry], ompLocal=False), ([], True))
+        self.assertEqual(restored("2.3.0", ompLocal=False), ([], True), "a backup from before Sources")
+        self.assertEqual(restored("3.5.0", {"keys": False}, sources=[entry], ompLocal=False), ([], False))
+        self.assertEqual(restored("3.5.0", sources=[{**entry, "omp": True}], ompLocal=False), ([True], False))
+
     def test_legacy_settings_survive_a_round_trip_and_ask_for_migration(self):
         legacy = {**self.sample_settings(), "usageSource": "cliproxy", "cliproxyUrl": "https://cliproxy.example",
                   "cliproxyKeyFile": str(self.legacy),

@@ -104,6 +104,8 @@ Column {
   readonly property var omp: UsageLogic.ompSettings(settings)
   readonly property var ompStatus: lastPayload && lastPayload.omp && typeof lastPayload.omp === "object" ? lastPayload.omp : null
   readonly property var ompHere: UsageLogic.ompSwitch(ompStatus, omp.local)
+  // Sources opened before anything said whether omp is here: its row keeps its place for that visit.
+  property bool ompAwaited: false
 
   // Changes are batched per control: { key: value }. The host persists them and reports back
   // through finishSave(), which also commits or discards a staged secret.
@@ -470,7 +472,10 @@ Column {
     }
   }
   // SSH config and Tailscale are read each time Sources opens: computers come and go.
-  onPageChanged: if (page === "sources" && !suggestProbe.active) suggestProbe.start(["python3", computerCheckPath, "--suggest"])
+  onPageChanged: {
+    ompAwaited = page === "sources" && UsageLogic.ompFound(ompStatus) === null
+    if (page === "sources" && !suggestProbe.active) suggestProbe.start(["python3", computerCheckPath, "--suggest"])
+  }
 
   Process {
     id: computerRemover
@@ -629,8 +634,9 @@ Column {
     spacing: Style.spacing.lg
 
     Column {
+      id: thisComputer
       objectName: "sourceThisComputer"
-      visible: root.ompHere.shown
+      visible: root.ompHere.shown || root.ompAwaited
       width: parent.width
       spacing: Style.spacing.sm
       Label { text: "This computer"; font.bold: true }
@@ -642,7 +648,7 @@ Column {
         onToggled: root.setMany(UsageLogic.ompLocalChanges(root.settings, !checked))
       }
     }
-    Ui.PanelSeparator { visible: root.ompHere.shown; width: parent.width; foreground: root.foreground }
+    Ui.PanelSeparator { visible: thisComputer.visible; width: parent.width; foreground: root.foreground }
 
     SettingsSection {
       id: computersSection
@@ -2146,7 +2152,8 @@ Column {
 
   // A partial restore (keys or preferences only) leaves the rest as it is, so only files that the merged
   // settings stop using are deleted; the safety backup taken before the restore still holds them.
-  function applyRestoredSettings(restored) {
+  function applyRestoredSettings(response) {
+    var restored = UsageLogic.restoredChanges(settings, response)
     var before = UsageLogic.secretPaths(settings)
     var after = UsageLogic.secretPaths(Object.assign({}, settings, restored))
     setMany(restored)
@@ -3293,7 +3300,7 @@ Column {
                 backup.found = null
                 backup.clearSecrets()
                 if (!response.ok || !response.settings) { backup.report(String(response.error || "The backup could not be restored."), true); return }
-                root.applyRestoredSettings(response.settings)
+                root.applyRestoredSettings(response)
                 backup.report("Restored. The previous settings and keys are in " + saved.path + ", with the same passphrase. Sign in again to tools such as Claude Code where needed.", false)
               })
             })

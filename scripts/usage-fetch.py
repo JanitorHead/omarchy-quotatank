@@ -7935,6 +7935,7 @@ def empty_history() -> dict[str, Any]:
         "schemaVersion": HISTORY_SCHEMA_VERSION,
         "providers": {provider_id: [] for provider_id in PROVIDER_ORDER},
         "windows": {},
+        "resets": {},
     }
 
 
@@ -8039,6 +8040,14 @@ def load_history(path: Path) -> dict[str, Any]:
         series_by_window = {window_id: series for window_id, series in series_by_window.items() if series}
         if series_by_window:
             result["windows"][str(provider_id)] = series_by_window
+    resets = raw.get("resets")
+    for key, marks in (resets.items() if isinstance(resets, dict) else ()):
+        # Whole numbers and percentages, by name; anything else in the file is dropped.
+        checked = {str(window_id): {name: value for name in RESET_MARK_FIELDS if (value := number(mark.get(name))) is not None}
+                   for window_id, mark in (marks.items() if isinstance(marks, dict) else ()) if isinstance(mark, dict)}
+        checked = {window_id: mark for window_id, mark in checked.items() if "resetsAt" in mark}
+        if checked:
+            result["resets"][key] = checked
     return result
 
 
@@ -8109,6 +8118,46 @@ def window_sample(window: Any) -> tuple[str, float] | None:
     return window_id, round(clamp(used, 0, 100), 2)
 
 
+# A limit longer than a day that is reset ahead of time (a banked reset) falls and keeps its reset date. A rolling limit
+# that lets old use go moves the date with it, and another login brings its own.
+EARLY_RESET_MIN_FALL = 10
+RESET_DATE_TOLERANCE_SECONDS = 120
+# What history keeps of a long window, under `resets`: its reset date, when its use began again (`usedSince`) and,
+# until the reading after the fall confirms it, the use before the fall and the start it replaced.
+RESET_MARK_FIELDS = ("resetsAt", "usedSince", "before", "earlier")
+
+
+def same_reset_date(mark: dict[str, float] | None, window: dict[str, Any]) -> bool:
+    resets_at = number(window.get("resetsAt"))
+    return mark is not None and resets_at is not None and abs(mark["resetsAt"] - resets_at) <= RESET_DATE_TOLERANCE_SECONDS
+
+
+def mark_early_reset(marks: dict[str, dict[str, float]], window: dict[str, Any], series: list[list[float]],
+                     used: float) -> bool:
+    """Note in `marks` whether this reading, not yet in `series`, shows the window reset ahead of time. Its use then
+    counts from the last reading before the fall, the earliest the reset can have been. True when a mark changed."""
+    window_id = window["id"]
+    old = marks.get(window_id)
+    resets_at, seconds = number(window.get("resetsAt")), number(window.get("windowSeconds"))
+    if resets_at is None or seconds is None or seconds <= ONE_DAY:
+        return marks.pop(window_id, None) is not None
+    if not same_reset_date(old, window):
+        marks[window_id] = {"resetsAt": int(resets_at)}
+        return True
+    mark = {name: old[name] for name in ("resetsAt", "usedSince") if name in old}
+    if "before" in old and used > old["before"] - EARLY_RESET_MIN_FALL:
+        # The next reading is back where it was: the low one was wrong.
+        del mark["usedSince"]
+        if "earlier" in old:
+            mark["usedSince"] = old["earlier"]
+    elif series and series[-1][1] - used >= EARLY_RESET_MIN_FALL and series[-1][0] > resets_at - seconds:
+        if "usedSince" in mark:
+            mark["earlier"] = mark["usedSince"]
+        mark.update(usedSince=series[-1][0], before=series[-1][1])
+    marks[window_id] = mark
+    return mark != old
+
+
 def series_readings(providers: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """The readings that keep series, by history key: each provider under its id, then the first
     HISTORY_MAX_ACCOUNT_SERIES of its accounts that have an `accountId`, under `<providerId>@<accountId>`."""
@@ -8165,6 +8214,8 @@ def record_history(history: dict[str, Any], readings: dict[str, dict[str, Any]],
             if sample is None:
                 continue
             series = history["windows"].setdefault(key, {}).setdefault(sample[0], [])
+            if mark_early_reset(history["resets"].setdefault(key, {}), window, series, sample[1]):
+                changed = True
             if record_window_sample(series, stamp, sample[1]):
                 changed = True
     return changed
@@ -8183,7 +8234,7 @@ def encoded_size(value: Any) -> int:
 def drop_series(history: dict[str, Any], key: str) -> int:
     """Remove every series under `key`. Returns at most the number of bytes this takes off the saved file."""
     saved = 0
-    for section in (history["providers"], history["windows"]):
+    for section in (history["providers"], history["windows"], history["resets"]):
         if key in section:
             saved += encoded_size({key: section.pop(key)}) - 2
     return saved
@@ -8243,12 +8294,18 @@ def attach_history(history: dict[str, Any], key: str, reading: dict[str, Any], s
     if reading.get("status") != "ok" or not isinstance(windows, list):
         return
     series_by_window = history["windows"].get(key, {})
+    marks = history["resets"].get(key, {})
     attached = []
     for window in windows:
         sample = window_sample(window)
         series = series_by_window.get(sample[0]) if sample else None
         # Copied, not changed in place: a provider's summary can share window objects with one of its accounts.
-        attached.append(window if series is None else dict(window, samples=series))
+        if series is not None:
+            window = dict(window, samples=series)
+            mark = marks.get(sample[0])
+            if same_reset_date(mark, window) and "usedSince" in mark:
+                window["usedSince"] = int(mark["usedSince"])
+        attached.append(window)
     reading["windows"] = attached
 
 
@@ -8338,19 +8395,46 @@ def remember_good_readings(good_readings: dict[str, dict[str, Any]], readings: d
     return remembered
 
 
+def records_use(reading: dict[str, Any], saved: dict[str, Any] | None) -> bool:
+    """Whether a reading adds to its account's history. A stale one repeats an old answer. Another computer's stand-in
+    is the same account's use, read elsewhere, unless its plan is not the one the account had here: one email can have
+    two subscriptions (a personal and a team one), and a failed sign-in does not say which is its own."""
+    if reading.get("stale"):
+        return False
+    stand_in_from = reading.get("standIn")
+    if not stand_in_from or str(stand_in_from.get("id")).startswith("p-") or saved is None:
+        return True  # A proxy names plans its own way.
+    plans = {str(row.get("plan") or "").strip().lower() for row in (reading, saved["reading"])}
+    return len(plans) == 1 or "" in plans
+
+
+def read_by_omp(reading: dict[str, Any]) -> bool:
+    return reading.get("origin") == "omp" or reading.get("source") == OMP_SOURCE
+
+
 def update_and_attach_history(
-    providers: list[dict[str, Any]], state_dir: Path | None = None, now: int | None = None
+    providers: list[dict[str, Any]], state_dir: Path | None = None, now: int | None = None,
+    omp_read_on: frozenset[str] | None = None,
 ) -> None:
+    """Add this refresh to the history and attach what each reading's trend and pace need. A temporary failure shows
+    its saved reading, except one omp made where it is no longer read: `omp_read_on` has the ids of the computers where
+    it is ("" is this one); None asks nothing."""
     stamp = int(time.time()) if now is None else int(now)
     path = history_path(state_dir)
     history = load_history(path)
     good_path = good_readings_path(state_dir)
     good_readings, good_readings_dropped = load_good_readings(good_path, stamp)
+    if omp_read_on is not None:
+        off = [key for key, saved in good_readings.items() if read_by_omp(saved["reading"])
+               and (saved["reading"].get("computer") or {}).get("id", "") not in omp_read_on]
+        for key in off:
+            del good_readings[key]
+        good_readings_dropped = good_readings_dropped or bool(off)
     readings = series_readings(providers)
     apply_stale_readings(good_readings, readings, stamp)
     good_readings_changed = remember_good_readings(good_readings, readings, stamp) or good_readings_dropped
-    # A stale reading repeats an old answer. A stand-in is recorded: it is the same account's use, read elsewhere.
-    changed = record_history(history, {key: reading for key, reading in readings.items() if not reading.get("stale")}, stamp)
+    changed = record_history(history, {key: reading for key, reading in readings.items()
+                                       if records_use(reading, good_readings.get(key))}, stamp)
     if prune_account_series(history, readings):
         changed = True
     accounts_of: dict[str, list[str]] = {}
@@ -8897,17 +8981,12 @@ def omp_accounts(documents: list[dict[str, Any]],
     return accounts
 
 
-def omp_account_count(document: dict[str, Any] | None, provider_ids: list[str]) -> int:
-    """How many accounts of requested providers one omp source reported, disabled sign-ins included."""
-    if document is None:
-        return 0
-    return sum(1 for key in ("reports", "disabledCredentials") for _ in omp_rows(document, key, provider_ids))
-
-
-def omp_signed_out_count(document: dict[str, Any] | None, provider_ids: list[str]) -> int:
-    """How many of those accounts omp can no longer use until someone signs in again."""
+def omp_account_counts(document: dict[str, Any] | None, provider_ids: list[str]) -> dict[str, int]:
+    """The accounts of requested providers one omp has, as Limits lists them, and how many of them it can no longer use
+    until someone signs in again."""
     entries = omp_accounts([document], provider_ids) if document is not None else []
-    return sum(1 for _provider, _identity, entry in entries if entry["errorKind"] == "expired")
+    return {"localAccounts": len(entries),
+            "signedOut": sum(1 for _provider, _identity, entry in entries if entry["errorKind"] == "expired")}
 
 
 def omp_pool(capacity: Any, provider_id: str) -> dict[str, Any] | None:
@@ -9120,13 +9199,12 @@ def computer_answer(payload: Any, provider_ids: list[str]) -> dict[str, Any]:
     names = lambda key: [item for item in payload.get(key) or [] if isinstance(item, str) and item in PROVIDER_ORDER]
     omp = payload.get("omp") if isinstance(payload.get("omp"), dict) else {}
     return {"providers": providers, "installed": names("installed"), "detected": names("detected"),
-            "omp": {key: omp[key] for key in ("local", "installed", "localAccounts", "signedOut", "version") if key in omp}}
+            "omp": {key: omp[key] for key in ("local", "installed", "localAccounts", "signedOut") if key in omp}}
 
 
 def provider_without_omp(provider: dict[str, Any]) -> dict[str, Any] | None:
     """The provider's result from its own readings alone, without what omp read or added; None when omp read it all."""
-    readings = [reading for reading in readings_of(provider)
-                if reading.get("origin") != "omp" and reading.get("source") != OMP_SOURCE]
+    readings = [reading for reading in readings_of(provider) if not read_by_omp(reading)]
     if not readings:
         return None
     for reading in readings:
@@ -9149,8 +9227,10 @@ def provider_without_omp(provider: dict[str, Any]) -> dict[str, Any] | None:
 def answer_without_omp(answer: dict[str, Any]) -> dict[str, Any]:
     """A saved answer from when omp was read there, now that it is not."""
     providers = [own for own in map(provider_without_omp, answer["providers"]) if own is not None]
-    omp = {key: answer["omp"][key] for key in ("installed", "version") if key in answer["omp"]}
-    return {**answer, "providers": providers, "omp": {"local": "off", **omp}}
+    omp = {"local": "off"}
+    if "installed" in answer["omp"]:
+        omp["installed"] = answer["omp"]["installed"]
+    return {**answer, "providers": providers, "omp": omp}
 
 
 def read_computer(computer_id: str, host: str, provider_ids: list[str], timeout: float, omp_local: bool,
@@ -9550,7 +9630,6 @@ def build_payload(
     # proxy is read once this computer's providers are, so it skips the accounts read fine here.
     with concurrent.futures.ThreadPoolExecutor(max_workers=2 + len(computers) + len(proxies)) as pool:
         local = pool.submit(read_omp_local, omp, state_dir) if reads_local else None
-        version = pool.submit(omp_version, omp, state_dir) if reads_local else None
         remote = [pool.submit(read_computer, computer_id, host, provider_ids, timeout, computer_id in omp_computers, base_state)
                   for computer_id, host in computers]
         providers = collect_providers(provider_ids, timeout, key_files, extra_keys, state_dir)
@@ -9565,7 +9644,6 @@ def build_payload(
             local_read = ("missing", "omp was not found on this computer.", None)
         else:
             local_read = ("unused", OMP_NOT_SET_UP, None)
-        omp_release = version.result() if version else ""
         answers = [future.result() for future in remote]
         proxy_answers = [future.result() for future in proxied]
     providers, merged, local_read = merge_omp_safely(providers, provider_ids, local_read)
@@ -9573,14 +9651,11 @@ def build_payload(
     merge_computers(providers, provider_ids, [*answers, *proxy_answers])
     providers = bound_providers(providers)
     if not reader:
-        update_and_attach_history(providers, state_dir)
+        update_and_attach_history(providers, state_dir, omp_read_on=omp_computers | ({""} if omp_local else set()))
     omp_summary = {
         "local": local_read[0], "message": clean_message(local_read[1]), "accounts": merged,
-        "localAccounts": omp_account_count(local_read[2], provider_ids),
-        "signedOut": omp_signed_out_count(local_read[2], provider_ids), "installed": omp is not None,
+        **omp_account_counts(local_read[2], provider_ids), "installed": omp is not None,
     }
-    if omp_release:
-        omp_summary["version"] = omp_release
     payload = {
         "schemaVersion": SCHEMA_VERSION,
         "generatedAt": now_iso(),

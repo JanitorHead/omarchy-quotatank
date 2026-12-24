@@ -623,7 +623,7 @@ function usedForWindow(provider, selector) {
 // - Longer limits (weekly, monthly) follow the average so far this window blended with the last
 //   24 hours. The average already counts nights and days off, so one busy hour does not predict a
 //   weekly run-out and a quiet weekend does not hide a heavy week.
-// A long limit reset ahead of time (a banked reset) keeps its reset date, so its window counts from that reset
+// A long limit reset ahead of time (a banked reset) keeps its reset date, so its use counts from that reset
 // (limitStart).
 // `samples` is the window's [epoch, used] series; each value holds until the next.
 var PACE_MIN_ELAPSED_FRACTION = 0.02
@@ -633,7 +633,6 @@ var PACE_IDLE_SECONDS = 60 * 60           // no increase for this long: idle, no
 var PACE_MIN_OBSERVED_SECONDS = 10 * 60   // less observed time than this: still collecting
 var PACE_DAY_SECONDS = 24 * 60 * 60
 var LEFTOVER_MIN_POINTS = 5               // less left over than this: not worth a line
-var EARLY_RESET_MIN_FALL = 10             // points a long limit falls, to under half, when it was reset early
 
 // Half-life of the recent rate for a short window: an eighth of the window, 15 minutes to 2 hours
 // (about 40 minutes for a 5-hour session).
@@ -647,27 +646,16 @@ function finiteOrNull(value) {
   return isFinite(number) ? number : null
 }
 
-// When the use a limit counts began, in epoch seconds: its window's start or, for a limit longer than a day that was
-// reset early since, that reset. Only the samples (oldest first) tell: the use falls to under half. The reset counts
-// from the last reading before the fall, the earliest it can have been. Null without a window.
+// When the use a limit counts began, in epoch seconds: its window's start or, once it was reset early, that reset
+// (`usedSince`, from the backend). Null without a window.
 function limitStart(row) {
   var resetsAt = finiteOrNull(row ? row.resetsAt : null)
   var seconds = finiteOrNull(row ? row.windowSeconds : null)
   if (resetsAt === null || seconds === null || seconds <= 0) return null
   var start = resetsAt - seconds
-  if (seconds <= PACE_SHORT_WINDOW_SECONDS) return start
-  var list = listOrEmpty(row.samples)
-  var lastStamp = null
-  var lastValue = 0
-  for (var i = 0; i < list.length; i++) {
-    var stamp = isListLike(list[i]) ? finiteOrNull(list[i][0]) : null
-    var value = isListLike(list[i]) ? finiteOrNull(list[i][1]) : null
-    if (stamp === null || value === null || stamp < start || stamp >= resetsAt) continue
-    if (lastStamp !== null && lastValue - value >= EARLY_RESET_MIN_FALL && value < lastValue / 2) start = lastStamp + 1
-    lastStamp = stamp
-    lastValue = value
-  }
-  return start
+  var since = finiteOrNull(row.usedSince)
+  // The reading at `usedSince` is the last of the use before the reset.
+  return since !== null && since > start && since < resetsAt ? since + 1 : start
 }
 
 // Burn of one window over its own samples, weighted toward the newest. Returns null when the
@@ -1351,7 +1339,6 @@ var DEFAULT_SETTINGS = {
   creditCriticalUsd: 1,
   refreshIntervalSec: 900,
   costLocalProviders: ["claude", "codex", "opencode"],
-  ompLocal: true,
   barAccountMode: "dots",
   motion: "system",
   accountModes: "{}",
@@ -2997,6 +2984,15 @@ function ompLocalChanges(settings, on) {
   return { ompLocal: on, sources: JSON.stringify(parseSources(settings)) }
 }
 
+// The changes a restored backup makes (scripts/backup.py's answer). One from before 3.5 that had omp off had it off on
+// every computer, also on those that stay from the current settings.
+function restoredChanges(settings, response) {
+  if (response.ompOffEverywhere !== true) return response.settings
+  var list = parseSources(settings)
+  list.forEach(function(entry) { if (entry.kind === "computer") entry.omp = false })
+  return Object.assign({}, response.settings, { sources: JSON.stringify(list) })
+}
+
 // usage-fetch.py flags: omp on this computer (the backend reports when omp is missing) and on each other computer
 // that is read with it.
 function ompUsageArguments(settings) {
@@ -3083,17 +3079,20 @@ function ompCount(count, one, many) {
 }
 
 // The Read omp switch of one computer in Settings → Sources, from what its last read said of omp: { shown, note,
-// problem }. Shown only where omp is installed (or its switch is off and nothing says it is gone). `note` sits beside
-// the switch, `problem` in the alert colour; both "" when there is nothing to add.
+// problem }. Shown only where omp is installed (or its switch is off and nothing says it is gone); a row that keeps its
+// place without it says why. `note` sits beside the switch, `problem` in the alert colour; both "" when there is
+// nothing to add. Its accounts are those of the monitored providers, as Limits lists them.
 function ompSwitch(status, on) {
   var found = ompFound(status)
   var result = { shown: found === true || (!on && found === null), note: "", problem: "" }
+  if (found === false) result.note = "not installed"
+  else if (on && found === null) result.note = "looking for it…"
   if (!on || found !== true) return result
   if (status.local === "unused") result.note = "not signed in to anything"
   else if (status.local === "error") result.problem = String(status.message || "Its accounts could not be read.")
   else if (status.local === "ok" && typeof status.localAccounts === "number") {
     var signedOut = Number(status.signedOut) || 0
-    result.note = status.localAccounts === 0 ? "not signed in to anything"
+    result.note = status.localAccounts === 0 ? "no accounts of your providers"
       : ompCount(status.localAccounts, "account", "accounts") + (signedOut > 0 ? " · " + signedOut + " signed out" : "")
   }
   return result
@@ -4692,8 +4691,8 @@ function eventNoticeText(event, provider, names, clock, manual) {
       + " reset at " + clock(event.at) + "."
   }
   if (event.kind === "omp-expired")
-    return "omp can no longer renew " + who(event.accountId) + "'s sign-in. Sign in again in omp"
-      + (event.where ? " on " + event.where : "") + "."
+    return who(event.accountId).replace(/^./, function (c) { return c.toUpperCase() }) + " is signed out of omp on "
+      + (event.where || "this computer") + ". Sign in again there."
   return ""
 }
 

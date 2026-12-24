@@ -310,6 +310,55 @@ class ActivityTests(AccountHistoryTestCase):
         self.assertEqual(claude["activity"], {"lastIncreaseAt": None, "lastDelta": None, "lastReadingAt": NOW + 900})
 
 
+class EarlyResetTests(AccountHistoryTestCase):
+    """A long limit that falls and keeps its reset date was reset ahead of time; its use counts from that fall."""
+    HOUR = 3600
+
+    def read(self, hour: float, used: float, resets_at: float | None, seconds: int = usage.SEVEN_DAYS) -> int | None:
+        """This reading's `usedSince`, in hours from NOW."""
+        provider = usage.base_provider("claude")
+        provider["windows"] = [usage.make_window("limit", "Limit", used, resets_at, seconds)]
+        usage.update_and_attach_history([provider], self.state, int(NOW + hour * self.HOUR))
+        since = provider["windows"][0].get("usedSince")
+        return None if since is None else (since - NOW) / self.HOUR
+
+    def test_a_fall_with_the_same_reset_date_starts_the_use_again(self) -> None:
+        end = NOW + 72 * self.HOUR
+        self.assertEqual([self.read(hour, used, end + hour) for hour, used in ((0, 88), (1, 90), (2, 1), (3, 3), (4, 60))],
+                         [None, None, 1, 1, 1], "from the last reading before it, and past the confirming one")
+        self.assertEqual([self.read(hour, used, end) for hour, used in ((5, 90), (6, 2), (7, 4))], [1, 5, 5], "a second reset")
+        self.assertIsNone(self.read(73, 2, end + usage.SEVEN_DAYS), "the next window starts on its own")
+
+    def test_a_reset_during_a_gap_is_seen_however_much_was_used_since(self) -> None:
+        end = NOW + 72 * self.HOUR
+        self.assertEqual([self.read(0, 90, end), self.read(20, 47, end)], [None, 0])
+
+    def test_what_is_not_a_reset_keeps_the_windows_start(self) -> None:
+        end = NOW + 72 * self.HOUR
+        cases = {
+            "one wrong reading": [(0, 60, end), (1, 0, end), (2, 60, end), (3, 62, end)],
+            "a rolling limit": [(0, 60, end), (1, 25, end + self.HOUR), (2, 20, end + 2 * self.HOUR)],
+            "another login": [(0, 95, end), (1, 45, end - 30 * self.HOUR)],
+            "a small correction": [(0, 49, end), (1, 48, end)],
+            "a limit without a date": [(0, 60, None), (1, 5, None)],
+        }
+        for name, readings in cases.items():
+            with self.subTest(name):
+                (self.state / "history.json").unlink(missing_ok=True)
+                self.assertIsNone([self.read(*reading) for reading in readings][-1])
+        self.assertIsNone([self.read(hour, used, NOW + 4 * self.HOUR, usage.FIVE_HOURS) for hour, used in ((4, 90), (5, 5))][-1])
+
+    def test_a_wrong_reading_after_a_reset_keeps_that_reset(self) -> None:
+        end = NOW + 72 * self.HOUR
+        self.assertEqual([self.read(hour, used, end) for hour, used in ((0, 90), (1, 2), (2, 50), (3, 0), (4, 51))][-1], 0)
+
+    def test_a_monthly_limit_remembers_its_reset_past_the_samples(self) -> None:
+        end = NOW + 20 * 24 * self.HOUR
+        for hour in range(0, 15 * 24, 12):
+            since = self.read(hour, 90 if hour == 0 else hour / 12, end, usage.THIRTY_DAYS)
+        self.assertEqual(since, 0)
+
+
 class RetentionTests(AccountHistoryTestCase):
     def test_an_unseen_account_keeps_its_series_until_it_goes_seven_days_unread(self) -> None:
         self.refresh(logins(("main", 10, 10), ("work", 20, 20)), NOW)
