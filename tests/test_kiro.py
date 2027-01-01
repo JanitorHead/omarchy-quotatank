@@ -208,6 +208,32 @@ class FetchTests(KiroTestCase):
         self.write_store(profile=None)
         self.assertEqual(usage.fetch_kiro(3)["errorKind"], "config")
 
+    def test_builder_id_without_profile_uses_token_region_and_empty_body(self):
+        self.write_store(token={"access_token": ACCESS, "expires_at": "2099-01-01T00:00:00Z", "region": "us-east-1"},
+                         profile=None)
+        with mock.patch.object(usage, "http_json", return_value=usage_payload()) as http:
+            result = usage.fetch_kiro(3)
+        self.assertEqual(http.call_args.args[0], "https://codewhisperer.us-east-1.amazonaws.com/")
+        self.assertEqual(http.call_args.args[3], {})
+        self.assertEqual((result["status"], result["plan"]), ("ok", "Kiro Pro"))
+
+    def test_builder_id_eu_region_uses_frankfurt_endpoint(self):
+        self.write_store(token={"access_token": ACCESS, "expires_at": "2099-01-01T00:00:00Z", "region": "eu-central-1"},
+                         profile=None)
+        with mock.patch.object(usage, "http_json", return_value=usage_payload()) as http:
+            result = usage.fetch_kiro(3)
+        self.assertEqual(http.call_args.args[0], "https://q.eu-central-1.amazonaws.com/")
+        self.assertEqual(http.call_args.args[3], {})
+        self.assertEqual(result["status"], "ok")
+
+    def test_builder_id_unsupported_region_is_a_config_error(self):
+        self.write_store(token={"access_token": ACCESS, "expires_at": "2099-01-01T00:00:00Z", "region": "ap-south-1"},
+                         profile=None)
+        with mock.patch.object(usage, "http_json") as http:
+            result = usage.fetch_kiro(3)
+        self.assertEqual(result["errorKind"], "config")
+        http.assert_not_called()
+
 
 class DetectTests(KiroTestCase):
     def test_detected_when_the_kiro_store_exists(self):

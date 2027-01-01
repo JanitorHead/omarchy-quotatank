@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- **Kiro reads AWS Builder ID sign-ins.** `kiro-cli` only saves an `api.codewhisperer.profile` ARN for IAM Identity Center accounts; when no profile ARN is present, Quotatank now uses the token's region and omits `profileArn` from `GetUsageLimits`.
+
 ## 3.5.0
 
 omp can be turned off on one computer and left on in another, and the forecast knows when you applied a banked reset.

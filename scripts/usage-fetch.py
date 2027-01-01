@@ -3049,8 +3049,9 @@ def fetch_grok(timeout: float, home: Path | None = None) -> dict[str, Any]:
 # --------------------------------------------------------------- Kiro
 #
 # Kiro credits come from GetUsageLimits, the AWS call kiro-cli itself makes, with the token and
-# profile kiro-cli keeps in its SQLite store. The store is read-only to Quotatank: kiro-cli owns
-# the token and renews it. `kiro-cli chat` is never run.
+# optional IAM Identity Center profile kiro-cli keeps in its SQLite store (AWS Builder ID sign-ins
+# have no profile ARN and use the token's region with an empty request body). The store is
+# read-only to Quotatank: kiro-cli owns the token and renews it. `kiro-cli chat` is never run.
 
 KIRO_ENDPOINTS = {"us-east-1": "https://codewhisperer.us-east-1.amazonaws.com/",
                   "eu-central-1": "https://q.eu-central-1.amazonaws.com/"}
@@ -3131,8 +3132,14 @@ def fetch_kiro(timeout: float) -> dict[str, Any]:
     if expires is not None and expires <= time.time():
         return error_provider(provider_id, "expired",
                               "kiro-cli's access token has expired; it renews the next time you use kiro-cli.")
-    match = re.fullmatch(r"arn:aws:codewhisperer:([a-z0-9-]+):[^:\s]*:profile/\S+", arn)
-    endpoint = KIRO_ENDPOINTS.get(match.group(1)) if match else None
+    if arn:
+        match = re.fullmatch(r"arn:aws:codewhisperer:([a-z0-9-]+):[^:\s]*:profile/\S+", arn)
+        region = match.group(1) if match else ""
+        body: dict[str, Any] = {"profileArn": arn}
+    else:
+        region = token.get("region").strip() if isinstance(token.get("region"), str) else ""
+        body = {}
+    endpoint = KIRO_ENDPOINTS.get(region)
     if endpoint is None:
         return error_provider(provider_id, "config",
                               "kiro-cli has no supported usage profile yet. Run `kiro-cli` once, then refresh.")
@@ -3140,7 +3147,7 @@ def fetch_kiro(timeout: float) -> dict[str, Any]:
         payload = http_json(endpoint, {"Content-Type": "application/x-amz-json-1.0",
                                        "X-Amz-Target": "AmazonCodeWhispererService.GetUsageLimits",
                                        "Authorization": "Bearer " + access.strip(), "Accept": "application/json",
-                                       "User-Agent": SIGNIN_USER_AGENT}, timeout, {"profileArn": arn})
+                                       "User-Agent": SIGNIN_USER_AGENT}, timeout, body)
         windows, plan = parse_kiro_usage(payload)
     except ProviderFailure as exc:
         if exc.kind == "expired":
