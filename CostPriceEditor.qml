@@ -201,7 +201,7 @@ Column {
       }
       Ui.Button {
         text: "Remove price"
-        foreground: root.foreground
+        foreground: root.urgent
         fontFamily: root.fontFamily
         focusable: true
         onClicked: { prices.remove(priceRow.index); root.edited() }

@@ -185,7 +185,14 @@ ShellRoot {
       shown("proxyOn").toggled()
       check(JSON.parse(saved.sources)[0].on === true, "and back on")
       check(editableTextInputs(form) === 0, "no source field is an editable TextInput")
-      shown("removeProxy").clicked()
+      var proxy = JSON.parse(saved.sources)[0]
+      form.settings = Object.assign({}, form.settings, { sources: JSON.stringify([Object.assign({}, proxy, { keyFile: "/tmp/none/key" })]) })
+      shown("removeProxyButton").clicked()
+      check(shown("removeProxy").confirming && JSON.parse(form.settings.sources).length === 1, "removing a proxy with a saved key asks first")
+      shown("removeProxyCancel").clicked()
+      check(!shown("removeProxy").confirming && JSON.parse(form.settings.sources).length === 1, "Cancel keeps it")
+      form.settings = Object.assign({}, form.settings, { sources: JSON.stringify([proxy]) })
+      shown("removeProxyButton").clicked()
       check(JSON.parse(saved.sources).length === 0, "Remove proxy leaves no proxy source")
       formPhase = 10
     } else if (formPhase === 10) {
@@ -230,7 +237,7 @@ ShellRoot {
       form.usagePayload = refused
       check(text("computerStatus-0Text") === "devbox did not accept this computer's SSH key." && shown("computerFix-0").visible
         && shown("computerFix-0").command === "ssh-copy-id devbox", "a computer that does not answer says why, with the fix")
-      check(form.computersSummary() === "devbox · devbox not answering", "and the section says so: " + form.computersSummary())
+      check(form.computersSummary() === "devbox not answering", "and the section says so: " + form.computersSummary())
       check(!shown("computerOmp-0").visible, "omp was not found there: no switch for it")
       var there = payload(ompFound)
       there.computers = [{ id: computers[0].id, host: "devbox", status: "ok", omp: { local: "ok", installed: true, localAccounts: 1 } }]
