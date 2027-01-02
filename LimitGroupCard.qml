@@ -69,10 +69,10 @@ Item {
     return String(row && row.label || "Usage limit")
   }
 
-  // The figure of a LimitModel on the chosen side: "72%", or "72.03%" with Live figure.
+  // The figure of a LimitModel on the chosen side: "72%", or "72.03%" with Live figure while it goes up.
   function figureText(limit) {
     if (!limit || !limit.known) return "—"
-    if (root.liveFigure && !!limit.forecast) return (Math.floor(Math.max(0, limit.liveShown) * 100 + 1e-6) / 100).toFixed(2) + "%"
+    if (root.liveFigure && !!limit.forecast && limit.forecast.rate > 0) return (Math.floor(Math.max(0, limit.liveShown) * 100 + 1e-6) / 100).toFixed(2) + "%"
     return UsageLogic.formatPercent(limit.shown) + "%"
   }
 
@@ -83,7 +83,7 @@ Item {
   // Where this pace takes the limit (UsageLogic.forecastText): { text, urgent }.
   function verdictOf(limit) {
     if (limit && !limit.known && limit.window) return { text: "usage not reported", urgent: false }
-    return UsageLogic.forecastText(limit ? limit.forecast : null, root.quotaMode, root.clock, limit ? limit.leftover : null)
+    return UsageLogic.forecastText(limit ? limit.forecast : null, root.clock, limit ? limit.leftover : null)
   }
 
   implicitHeight: meterView.implicitHeight

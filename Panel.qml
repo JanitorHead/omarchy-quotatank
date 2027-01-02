@@ -214,10 +214,9 @@ Ui.Panel {
     ? UsageLogic.accountRunway(providerSummary, accountOverview ? accountMode : "single",
       accountOverview ? countedIndexes : [0], nowSeconds, accountOverview ? accountOrderIndexes : [0])
     : null
-  // With several accounts while something is spent; for any provider once the limit runs out before it resets.
+  // Only when an account runs out before the reset: bars that all reach the end say nothing.
   readonly property bool runwayVisible: viewMode === "limits" && runway !== null
-    && ((accountOverview && proxyAccounts.length > 1 && runway.spending) || runway.gap > 0
-      || (runway.lanes.length > 0 && runway.lanes[0].kind === "runs"))
+    && (runway.gap > 0 || runway.lanes.some(function(lane) { return lane.kind === "runs" }))
   readonly property var runwayNames: accountOverview ? accountNames
     : [provider ? UsageLogic.providerShortName(provider) : ""]
 
@@ -448,8 +447,9 @@ Ui.Panel {
   }
 
   // The large answer over an account's limits (LimitsHero): used up, a low balance, the first limit to run out, the
-  // balance, the tightest limit, or that nothing runs out. "Lasts" and "On track" are only said of a limit whose pace
-  // is known; one without a pace (just reset, no recent data, no reset time) shows how much of it is used.
+  // balance, that nothing runs out, or the tightest limit. "On track" is only said of limits whose pace is known; one
+  // without a pace (just reset, no recent data, no reset time) shows how much of it is used. A limit at its warning
+  // level that lasts is on track too: its tile and its card already show how full it is.
   function headlineFor(reading) {
     var empty = { figure: "", caption: "", urgent: false, money: false }
     // "weekly limit" and "the weekly limit"; a model's own limit keeps its name ("Fable weekly", "Pro · Daily limit").
@@ -510,6 +510,8 @@ Ui.Panel {
     if (!tightest) return passed ? { figure: "Reset", caption: limitPhrase(passed) + " · waiting for the next reading", urgent: false, money: false } : empty
     var level = windowSeverity(tightest.row)
     var tight = level === "warning" || level === "critical"
+    if (tight && lasting === measured)
+      return { figure: "On track", caption: limitPhrase(tightest.row, true) + " resets in " + durationUntil(tightest.row.resetsAt), urgent: false, money: false }
     if (tight || lasting === 0) {
       var mode = quotaModeFor(provider.id)
       return { figure: UsageLogic.formatPercent(UsageLogic.sideOfUsed(100 - tightest.left, mode)) + "% " + (mode === "Remaining" ? "left" : "used"),
@@ -900,10 +902,11 @@ Ui.Panel {
     return parts.join(" · ")
   }
 
-  // What went wrong and what to do. The sign-in command is added once: a backend message that
-  // already quotes it is left alone.
-  function errorBody(provider) {
+  // What went wrong and what to do. Beside a button that signs in (`offered`), only what its title doesn't say. The
+  // sign-in command is added once: a backend message that already quotes it is left alone.
+  function errorBody(provider, offered) {
     if (!provider) return ""
+    if (offered) return UsageLogic.failureReason(provider.message)
     var message = String(provider.message || "Usage data is unavailable.")
     if (!UsageLogic.errorNeedsSignIn(provider.errorKind))
       return message + "\nRetries on the next automatic refresh."
@@ -1933,7 +1936,7 @@ Ui.Panel {
             objectName: "sourcesNotice"
             width: parent.width
             shown: root.viewMode === "limits" && root.settings && root.settings.sourcesNotice === "ompRemote"
-            text: "omp on another computer now uses SSH. Add that computer under Settings → Sources."
+            text: "omp on another computer is now read over SSH. Add that computer again."
             actionText: "Open Sources"
             foreground: root.foreground
             accent: Commons.Color.accent
@@ -2153,14 +2156,14 @@ Ui.Panel {
             FailureCard {
               readonly property var entry: root.accountOverview || !root.provider ? null : UsageLogic.localProvider(root.provider.id)
               readonly property var setup: UsageLogic.setupActionFor(entry, root.provider, backend.payload, backend.mainComputer)
+              readonly property bool offered: setup.kind === "signin" || setup.kind === "install"
               objectName: "providerFailure"
               visible: !!root.detail && root.detail.status === "error"
               width: parent.width
               radius: root.usageCardRadius
               title: UsageLogic.errorTitle(root.detail)
-              message: root.errorBody(root.detail)
-              actionText: setup.kind !== "signin" && setup.kind !== "install" ? ""
-                : root.setupWatchId !== "" && entry && root.setupWatchId === entry.id ? "Waiting for the sign-in…" : setup.label
+              message: root.errorBody(root.detail, offered)
+              actionText: !offered ? "" : root.setupWatchId !== "" && entry && root.setupWatchId === entry.id ? "Waiting for the sign-in…" : setup.label
               actionTooltip: setup.command
               foreground: root.foreground
               urgent: root.urgent
@@ -2436,6 +2439,10 @@ Ui.Panel {
     readonly property var amount: UsageLogic.spendable(provider)
     readonly property var view: UsageLogic.moneyView(provider, root.moneyMode(provider, root.selectedQuotaMode))
     readonly property var share: view ? view.share : null
+    // The spending limit that holds the balance back has this same meter in its own card.
+    readonly property bool limitShowsIt: UsageLogic.listOrEmpty(provider ? provider.windows : []).some(function(row) {
+      return row && row.unit === "usd" && row.remainingAmount !== null && Math.abs(Number(row.remainingAmount) - amount) < 0.005
+    })
     readonly property string level: provider ? root.moneySeverityOf(provider) : "none"
     readonly property bool stressed: level === "warning" || level === "critical"
     readonly property bool hasBalance: !!credits && credits.remaining !== null && credits.remaining !== undefined
@@ -2520,7 +2527,7 @@ Ui.Panel {
 
       BlockMeter {
         objectName: "moneyMeter"
-        visible: moneyCard.share !== null
+        visible: moneyCard.share !== null && !moneyCard.limitShowsIt
         width: parent.width
         height: Style.space(12)
         value: moneyCard.share === null ? 0 : moneyCard.share / 100

@@ -11,6 +11,10 @@ All notable changes to this project will be documented here. The format follows
 - **A failed read says so and offers Try again,** in Limits and in Costs, instead of asking you to sign in. With no provider on, Limits has a **Choose providers** button.
 - **A low balance is what is left everywhere.** The tile, the chip and the meter said `$97.10 used` beside a headline of `$3.40 left`.
 - **Costs draws every bar as a share of the total.** Models, projects and agents were drawn against the largest one, so it always looked like all of it.
+- **A limit that runs out says how early:** `runs out 17:50 · 53m early`, in place of `pace 58%`.
+- **On track, also when a limit is nearly full but lasts.** The headline repeated the percentage its tile and card show; now it says when that limit resets.
+- **The runway shows only when an account runs out before the reset.**
+- **Less said twice.** An expired sign-in is its title and a **Sign in** button, an OpenRouter spending limit that holds the balance back has one meter, and **Live figure** adds decimals only to a limit that is going up.
 
 ### Fixed
 
