@@ -1158,6 +1158,13 @@ function errorNeedsSignIn(kind) {
   return key === "expired" || key === "no_credentials"
 }
 
+// What a failure's message adds to its title, next to a button that signs in: nothing when it only says the
+// sign-in is missing or over, and never the command the button runs.
+function failureReason(message) {
+  var reason = String(message || "").replace(/\s*Run `[^`]*`[^.]*\.(?=\s|$)/g, "").trim()
+  return /^(No [^.,]* sign-in was found|[^.,]* sign-in (has )?expired|[^.,]* is not signed in)\.$/i.test(reason) ? "" : reason
+}
+
 function availableProviders(providers) {
   function available(reading) {
     return reading && reading.status !== "disabled" && reading.errorKind !== "no_credentials"
@@ -4386,11 +4393,12 @@ function meterStyle(id) {
 // The limit card's verdict beside the reset line. `clock(epochSeconds)` formats a time. `leftover` (from
 // `windowLeftover`) replaces the calm verdicts: what is left over at the deadline, and the share per day to spend it
 // while a day or more remains.
-function forecastText(forecast, mode, clock, leftover) {
+function forecastText(forecast, clock, leftover) {
   if (!forecast) return { text: "", urgent: false }
   var pace = forecast.pace
   if (pace.exhausted) return { text: "used up", urgent: true }
-  if (forecast.runsOut) return { text: "runs out " + clock(forecast.runsOutAt) + " · " + expectedText(pace, mode), urgent: true }
+  if (forecast.runsOut) return { text: "runs out " + clock(forecast.runsOutAt) + " · "
+    + formatDuration(forecast.resetsAt - forecast.runsOutAt) + " early", urgent: true }
   if (leftover && (pace.state === "projecting" || pace.state === "no-usage")) {
     // The reset is the date beside it; only the other deadline, the subscription's end, needs naming.
     return { text: Math.round(leftover.percent) + "% left over" + (leftover.deadline === "end" ? " when it ends" : "")

@@ -47,6 +47,10 @@ assert.equal(context.onScreen('["HNBL500080"]', mainScreen), true, "the stored J
 assert.equal(context.onScreen("[]", mainScreen), true, "the default JSON string shows the chips everywhere");
 assert.equal(context.onScreen("not json", mainScreen), true, "an unreadable value falls back to every screen");
 assert.equal(context.errorTitle({ id: "claude", name: "Claude Code", errorKind: "expired" }), "Claude Code sign-in expired");
+assert.equal(context.failureReason("OpenCode sign-in expired. Run `opencode auth login`, then refresh."), "", "the title and the button say it");
+assert.equal(context.failureReason("No kiro-cli sign-in was found. Run `kiro-cli login`."), "");
+assert.equal(context.failureReason("Kiro refused kiro-cli's token. Run `kiro-cli login` again."), "Kiro refused kiro-cli's token.", "a cause stays");
+assert.equal(context.failureReason("The saved key was rejected, and the OpenCode sign-in expired."), "The saved key was rejected, and the OpenCode sign-in expired.");
 assert.equal(context.errorTitle({ id: "kiro", name: "Kiro", errorKind: "config" }), "Kiro cannot be read");
 
 const providers = [provider("claude", 72), provider("codex", 44), provider("kimi", null, "error")];
@@ -1924,13 +1928,13 @@ console.log("omp settings, live feed and account modes: passed");
   assert.deepEqual(plain(context.forecastSegment(hot, "Used")), { from: 0.7, to: 1, runsOut: true });
   assert.deepEqual(plain(context.forecastSegment(hot, "Remaining")), { from: 0, to: 0.3, runsOut: true },
     "Remaining: the part of the fill this pace spends");
-  assert.deepEqual(plain(context.forecastText(hot, "Used", clock)), { text: "runs out @3000 · pace 50%", urgent: true });
+  assert.deepEqual(plain(context.forecastText(hot, clock)), { text: "runs out @3000 · 1h 40m early", urgent: true });
   const calm = context.windowForecast(rising(20, 0.002), NOW);
   assert.equal(calm.runsOut, false);
   assert.ok(Math.abs(calm.projected - 38) < 0.01, "20% + 0.002%/s over 9000 s");
-  assert.equal(context.forecastText(calm, "Used", clock).text, "lasts until reset");
+  assert.equal(context.forecastText(calm, clock).text, "lasts until reset");
   assert.equal(context.forecastSegment(context.windowForecast(quiet(20), NOW), "Used"), null, "no rate, no forecast segment");
-  assert.equal(context.forecastText(context.windowForecast({ ...quiet(100) }, NOW), "Used", clock).text, "used up");
+  assert.equal(context.forecastText(context.windowForecast({ ...quiet(100) }, NOW), clock).text, "used up");
 
   // Live meters: still unless the account is spending; the beat quickens with the pressure on the limit.
   assert.equal(context.liveMeter(hot, false, "Used").moving, false, "not spending, not moving");
@@ -2223,18 +2227,18 @@ console.log("1.9 QmlLimits accounts, forecast and runway: passed");
   // The limit card's verdict states the leftover, at the reset or at the subscription end, with the daily share.
   const clockOf = (t) => "at " + t
   const leftoverAtReset = context.windowLeftover(weekly, null, NOW)
-  assert.equal(context.forecastText(context.windowForecast(weekly, NOW), "Used", clockOf, leftoverAtReset).text,
+  assert.equal(context.forecastText(context.windowForecast(weekly, NOW), clockOf, leftoverAtReset).text,
     "20% left over · use 17%/day", "the verdict at the reset");
   const endingSoon = { subscription: { endsAt: NOW + 2 * DAY, endsOn: "1970-01-13", source: "manual", ended: false } }
   const leftoverAtEnd = context.windowLeftover(weekly, endingSoon, NOW)
   assert.equal(leftoverAtEnd.deadline, "end", "the subscription end comes first");
-  assert.match(context.forecastText(context.windowForecast(weekly, NOW), "Used", clockOf, leftoverAtEnd).text,
+  assert.match(context.forecastText(context.windowForecast(weekly, NOW), clockOf, leftoverAtEnd).text,
     /^\d+% left over when it ends · use 30%\/day$/, "the verdict at the subscription end");
-  assert.equal(context.forecastText(context.windowForecast(weekly, NOW), "Used", clockOf).text, "lasts until reset",
+  assert.equal(context.forecastText(context.windowForecast(weekly, NOW), clockOf).text, "lasts until reset",
     "no leftover, the verdict stays as it was");
   // A window nobody has used yet leaves its whole share over, the same as the row's leftover.
   const unusedWeek = { used: 0, windowSeconds: WEEK, resetsAt: NOW + WEEK / 2, samples: holding(weekStart, NOW, 0) };
-  assert.equal(context.forecastText(context.windowForecast(unusedWeek, NOW), "Used", clockOf, context.windowLeftover(unusedWeek, null, NOW)).text,
+  assert.equal(context.forecastText(context.windowForecast(unusedWeek, NOW), clockOf, context.windowLeftover(unusedWeek, null, NOW)).text,
     "100% left over · use 29%/day", "an unused window states its leftover, not 'not used yet'");
   // The JSON export carries the end date beside subscriptionEnded, on each account and on the provider.
   const exportOf = (raw) => JSON.parse(context.exportSnapshot(context.withSubscriptionEnds([provider], raw, epoch("2030-06-01")),
@@ -2329,7 +2333,7 @@ console.log("1.10 Custom account names: passed");
   assert.equal(Math.round(atReset.perDay), 17, "the 60 points left over 3.5 days");
   // Hours before the reset, no share per day: it would be more than there is.
   const late = week({ used: 10, remaining: 90, resetsAt: NOW + 5 * HOUR });
-  const verdict = (row) => context.forecastText(context.windowForecast(row, NOW), "Used", String, context.windowLeftover(row, account(), NOW)).text;
+  const verdict = (row) => context.forecastText(context.windowForecast(row, NOW), String, context.windowLeftover(row, account(), NOW)).text;
   assert.match(verdict(late), /^\d+% left over$/);
   assert.equal(verdict(week()), "20% left over · use 17%/day");
   // The subscription ends in two days, before the reset: the deadline moves to that end.

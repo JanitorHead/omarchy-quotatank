@@ -474,7 +474,10 @@ ShellRoot {
         root.check(w.accountList.headerText === "Omarchy · switches at 95%", "the header says how logins switch")
         root.check(w.limitCards.count === 2, "the detail shows the selected login's limits")
         root.check(w.runwayVisible && w.runway.gap > 0, "both logins run out before the reset: a gap")
+        root.check(w.errorBody({ errorKind: "expired", message: "OpenCode sign-in expired. Run `opencode auth login`, then refresh." }, true) === "",
+          "beside Sign in, the card does not repeat its title or the command")
         w.selectProviderId("kimi")
+        root.check(!w.runwayVisible, "a limit that lasts draws no runway")
         root.check(!w.accountOverview && w.detail === w.provider, "a single account keeps the provider layout")
         root.check(w.limitCards.count === 2 && w.headline.figure !== "", "its cards and headline are as before")
         // The large answer: used up, the tightest limit, all lasting, or nothing when the reading is past its resets.
@@ -486,7 +489,7 @@ ShellRoot {
           return answerOf([Object.assign(root.weekly(used), { resetsAt: Date.now() / 1000 + resetsIn, samples: [] })])
         }
         root.check(answer(100, 7300).indexOf("Used up|weekly limit · back in 2h") === 0, "a limit already reached: " + answer(100, 7300))
-        root.check(answer(95, 3600) === "95% used|of the weekly limit · lasts until it resets|true", "a tight limit that lasts is not on track: " + answer(95, 3600))
+        root.check(/^On track\|the weekly limit resets in (1h 0m|59m \d+s)\|false$/.test(answer(95, 3600)), "a nearly full limit that lasts: " + answer(95, 3600))
         root.check(answer(10, 3600) === "On track|every limit lasts until it resets|false", "a limit with room: " + answer(10, 3600))
         root.check(answer(95, -60) === "Reset|weekly limit · waiting for the next reading|false", "a reading past its reset waits: " + answer(95, -60))
         var untimed = { resetsAt: null, samples: [] }
