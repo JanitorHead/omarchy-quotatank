@@ -7622,7 +7622,8 @@ def normalize_cliproxy_url(address: str) -> str:
                 or parts.query or parts.fragment):
             raise ValueError
         path = parts.path.rstrip("/")
-        for suffix in ("/management.html", "/v0/management/auth-files", "/v0/management"):
+        for suffix in ("/management.html", "/v8/management/credentials", "/v8/management",
+                       "/v0/management/auth-files", "/v0/management"):
             if path.endswith(suffix):
                 path = path[:-len(suffix)].rstrip("/")
                 break
@@ -7633,10 +7634,15 @@ def normalize_cliproxy_url(address: str) -> str:
         raise ProviderFailure("config", "Proxy URL must be an HTTP(S) server or management URL without credentials, query, or fragment.") from None
 
 
+# Management API path -> the v0 path of proxies older than the v8 API; CLIProxyAPI 8.2.0 removed v0.
+CLIPROXY_V0_PATHS = {"credentials": "auth-files", "requests/api-call": "api-call"}
+
+
 class CliProxyClient:
     def __init__(self, address: str, key: str):
         self.base_url = normalize_cliproxy_url(address)
         self.key = key
+        self.v0: bool | None = None  # Unknown until the first answer.
         self.opener: urllib.request.OpenerDirector | None = None
 
     def key_opener(self) -> urllib.request.OpenerDirector:
@@ -7649,12 +7655,26 @@ class CliProxyClient:
         return self.opener
 
     def request(self, path: str, timeout: float, payload: dict[str, Any] | None = None) -> Any:
+        deadline = time.monotonic() + timeout
+        if not self.v0:
+            try:
+                answer = self.send("/v8/management/" + path, timeout, payload)
+                self.v0 = False
+                return answer
+            except ProviderFailure as failure:
+                if failure.http_status != 404 or self.v0 is False:
+                    raise
+        answer = self.send("/v0/management/" + CLIPROXY_V0_PATHS[path], max(0.1, deadline - time.monotonic()), payload)
+        self.v0 = True
+        return answer
+
+    def send(self, path: str, timeout: float, payload: dict[str, Any] | None) -> Any:
         headers = {"Authorization": "Bearer " + self.key, "Accept": "application/json"}
         body = None
         if payload is not None:
             headers["Content-Type"] = "application/json"
             body = json.dumps(payload).encode("utf-8")
-        request = urllib.request.Request(self.base_url + "/v0/management/" + path, data=body, headers=headers)
+        request = urllib.request.Request(self.base_url + path, data=body, headers=headers)
         opener = self.key_opener()
         deadline = time.monotonic() + timeout
         try:
@@ -7682,7 +7702,7 @@ class CliProxyClient:
             raise ProviderFailure("malformed", "CLIProxyAPI returned unreadable JSON.") from None
 
     def auth_files(self, timeout: float) -> list[dict[str, Any]]:
-        payload = self.request("auth-files", timeout)
+        payload = self.request("credentials", timeout)
         if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
             raise ProviderFailure("malformed", "CLIProxyAPI returned an invalid account list.")
         return [entry for entry in payload["files"] if isinstance(entry, dict)]
@@ -7698,7 +7718,7 @@ class CliProxyClient:
         }
         if data is not None:
             request["data"] = json.dumps(data)
-        payload = self.request("api-call", timeout, request)
+        payload = self.request("requests/api-call", timeout, request)
         if not isinstance(payload, dict):
             raise ProviderFailure("malformed", "CLIProxyAPI returned an invalid usage response.")
         status = number(payload.get("status_code", payload.get("statusCode")))
@@ -7824,6 +7844,8 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
         result.update(status="disabled", notice="This account is paused in CLIProxyAPI.")
         return result
     try:
+        if entry.get("requires_sign_in") is True:
+            raise ProviderFailure("expired", "Signed out of CLIProxyAPI. Sign in to this account again there.")
         if provider_id == "codex":
             claims = entry.get("id_token") if isinstance(entry.get("id_token"), dict) else {}
             account_id = entry.get("chatgpt_account_id") or claims.get("chatgpt_account_id")
@@ -7836,7 +7858,8 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
             result["planType"] = clean_message(raw_plan)
             plan = plan or CODEX_PLAN_LABELS.get(raw_plan, raw_plan.replace("_", " ").title())
         elif provider_id == "kimi":
-            payload = client.usage(entry, "https://api.kimi.com/coding/v1/usages", {}, timeout)
+            host = "api.kimi.ai" if cliproxy_provider(entry) == "kimi-ai" else "api.kimi.com"
+            payload = client.usage(entry, f"https://{host}/coding/v1/usages", {}, timeout)
             windows, credits, plan = parse_kimi_usage(payload)
         else:
             project = entry.get("project_id")
@@ -7860,10 +7883,17 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
     return result
 
 
-def proxy_provider_id(entry: dict[str, Any]) -> str:
-    """The provider of a proxy account; the ones whose limits a proxy reads (CLIPROXY_QUOTA_PROVIDERS) have
-    Quotatank's ids already."""
+def cliproxy_provider(entry: dict[str, Any]) -> str:
     return str(entry.get("provider") or entry.get("type") or "").strip().lower()
+
+
+# CLIProxyAPI's provider names that are not Quotatank's ids.
+CLIPROXY_PROVIDER_IDS = {"kimi-ai": "kimi"}
+
+
+def proxy_provider_id(entry: dict[str, Any]) -> str:
+    """Quotatank's id for the provider of a proxy account."""
+    return CLIPROXY_PROVIDER_IDS.get(cliproxy_provider(entry), cliproxy_provider(entry))
 
 
 def proxy_entry_enabled(entry: dict[str, Any]) -> bool:
@@ -7880,9 +7910,8 @@ def collect_cliproxy(provider_ids: list[str], timeout: float, address: str, key_
     so. Raises ProviderFailure when the proxy cannot be listed."""
     deadline = time.monotonic() + timeout
     client = CliProxyClient(address, read_cliproxy_key(key_path))
-    entries = [entry for entry in client.auth_files(timeout) if isinstance(entry, dict)]
-    found = sorted({provider_id for entry in entries if proxy_entry_enabled(entry)
-                    and (provider_id := proxy_provider_id(entry)) in CLIPROXY_QUOTA_PROVIDERS})
+    entries = [entry for entry in client.auth_files(timeout) if proxy_provider_id(entry) in CLIPROXY_QUOTA_PROVIDERS]
+    found = sorted({proxy_provider_id(entry) for entry in entries if proxy_entry_enabled(entry)})
     skip = healthy or {}
     wanted = [provider_id for provider_id in provider_ids if provider_id in CLIPROXY_QUOTA_PROVIDERS]
 

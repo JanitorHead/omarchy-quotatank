@@ -32,6 +32,12 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(activity.normalize_activity(ENTRIES, {"identities": switched})[0]["accountId"],
                          activity.usage.cliproxy_account_record("codex", ENTRIES[0])["accountId"])
 
+    def test_activity_names_accounts_as_the_limits_do(self):
+        entry = {**ENTRIES[0], "provider": "kimi-ai"}
+        row = activity.normalize_activity([entry], {"identities": [{**ROWS[0], "provider": "kimi-ai"}]})[0]
+        self.assertEqual((row["id"], row["accountId"]),
+                         ("kimi", activity.usage.cliproxy_account_record("kimi", entry)["accountId"]))
+
     def test_unknown_deleted_and_other_provider_identities_cannot_select_an_account(self):
         for change in ({"identity": "unmatched"}, {"is_deleted": True}, {"provider": "claude"},
                        {"auth_type": 2}, {"last_used_at": None}):
@@ -74,7 +80,7 @@ class ActivityTests(unittest.TestCase):
 
             def do_GET(self):
                 requests.append(self.path)
-                if self.path == "/v0/management/auth-files":
+                if self.path == "/v8/management/credentials":
                     assert self.headers["Authorization"] == "Bearer management-secret"
                     self.reply({"files": ENTRIES})
                 elif self.path in ("/api/v1/status", "/api/v1/usage/identities"):
@@ -101,7 +107,7 @@ class ActivityTests(unittest.TestCase):
                 password.write_text("keeper-secret"); password.chmod(0o600)
                 url = f"http://127.0.0.1:{server.server_port}"
                 self.assertEqual(len(activity.collect(url, key, url, password, 3)), 1)
-                self.assertEqual(requests, ["/v0/management/auth-files", "/api/v1/auth/login", "/api/v1/status",
+                self.assertEqual(requests, ["/v8/management/credentials", "/api/v1/auth/login", "/api/v1/status",
                                             "/api/v1/usage/identities", "/api/v1/auth/logout"])
                 healthy[0] = False
                 with self.assertRaises(activity.keeper.KeeperError):

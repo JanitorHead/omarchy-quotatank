@@ -34,7 +34,7 @@ def normalize_activity(entries, document, now=None):
         raise keeper.KeeperError("Keeper returned invalid account activity.")
     accounts = {}
     for entry in entries:
-        provider = str(entry.get("provider") or entry.get("type") or "").lower()
+        provider = usage.proxy_provider_id(entry)
         index = entry.get("auth_index") or entry.get("authIndex")
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", provider) or not isinstance(index, str) or not index:
             continue
@@ -51,7 +51,7 @@ def normalize_activity(entries, document, now=None):
         provider, index = row.get("provider"), row.get("identity")
         if not isinstance(provider, str) or not isinstance(index, str):
             continue
-        provider = provider.lower()
+        provider = usage.proxy_provider_id(row)
         account_id = accounts.get((provider, index))
         if not account_id or row.get("last_used_at") is None:
             continue

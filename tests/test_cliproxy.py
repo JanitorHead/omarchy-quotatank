@@ -46,6 +46,24 @@ class CliProxyTests(unittest.TestCase):
         self.assertEqual((rows, found), ([], ["kimi"]), "nothing is read for a provider that is not monitored")
         upstream.assert_not_called()
 
+    def test_an_account_signed_out_of_the_proxy_shows_no_limits_and_causes_no_request(self):
+        for provider_id in usage.CLIPROXY_QUOTA_PROVIDERS:
+            with self.subTest(provider=provider_id):
+                client = mock.Mock()
+                entry = {"provider": provider_id, "auth_index": "a", "chatgpt_account_id": "account", "requires_sign_in": True}
+                row = usage.fetch_cliproxy_account(provider_id, entry, client, 2)
+                self.assertEqual((row["status"], row["errorKind"], row["windows"]), ("error", "expired", []))
+                self.assertEqual(client.mock_calls, [])
+
+    def test_kimi_ai_accounts_are_looked_up_at_their_own_host(self):
+        for provider, host in (("kimi", "api.kimi.com"), ("kimi-ai", "api.kimi.ai")):
+            client = mock.Mock()
+            client.usage.return_value = {"usage": {"used": 1, "limit": 4}}
+            entry = {"provider": provider, "auth_index": "a"}
+            row = usage.fetch_cliproxy_account(usage.proxy_provider_id(entry), entry, client, 2)
+            self.assertEqual((row["id"], row["windows"][0]["used"]), ("kimi", 25))
+            self.assertEqual(client.usage.call_args.args[1], f"https://{host}/coding/v1/usages")
+
     def test_accounts_read_fine_elsewhere_are_not_queried_again(self):
         entries = [{"provider": "kimi", "auth_index": "a", "email": "Me@example.com"},
                    {"provider": "kimi", "auth_index": "b", "email": "other@example.com"}]
@@ -68,7 +86,8 @@ class CliProxyTests(unittest.TestCase):
             self.assertEqual(loaded["providers"]["antigravity"], [[1900000000, 25]])
 
     def test_urls_accept_dashboard_management_and_reverse_proxy_prefix(self):
-        for suffix in ("", "/", "/management.html", "/v0/management", "/v0/management/auth-files"):
+        for suffix in ("", "/", "/management.html", "/v0/management", "/v0/management/auth-files",
+                       "/v8/management", "/v8/management/credentials"):
             self.assertEqual(usage.normalize_cliproxy_url("https://proxy.test/prefix" + suffix), "https://proxy.test/prefix")
         for address in ("file:///tmp/key", "https://user:secret@proxy.test", "https://proxy.test?key=secret",
                         "https://proxy.test#secret", "https://proxy.test:bad", "https://proxy.test/%2e%2e",
@@ -219,8 +238,10 @@ class CliProxyTests(unittest.TestCase):
 
 
 @contextlib.contextmanager
-def proxy_server(redirect=False):
+def proxy_server(redirect=False, api="v8"):
     calls = []
+    accounts, api_call = {"v8": ("/v8/management/credentials", "/v8/management/requests/api-call"),
+                          "v0": ("/v0/management/auth-files", "/v0/management/api-call")}[api]
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -233,7 +254,7 @@ def proxy_server(redirect=False):
                 self.send_header("Location", "/redirected")
                 self.end_headers()
                 return
-            if self.path != "/v0/management/auth-files":
+            if self.path != accounts:
                 self.send_error(404)
                 return
             self.reply(fixture("cliproxy-auth-files.json"))
@@ -241,6 +262,9 @@ def proxy_server(redirect=False):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append((self.path, self.headers.get("Authorization"), body))
+            if self.path != api_call:
+                self.send_error(404)
+                return
             data = fixture("cliproxy-codex-usage.json" if body["auth_index"] == "codex-account" else "kimi-usage.json")
             self.reply({"status_code": 200, "body": json.dumps(data)})
 
@@ -302,7 +326,7 @@ class CliProxyIntegrationTests(unittest.TestCase):
             for path, authorization, body in calls:
                 self.assertEqual(authorization, "Bearer private-management-key")
                 if body:
-                    self.assertEqual(path, "/v0/management/api-call")
+                    self.assertEqual(path, "/v8/management/requests/api-call")
                     self.assertEqual(body["method"], "GET")
                     self.assertEqual(body["header"]["Authorization"], "Bearer $TOKEN$")
                     if body["auth_index"] == "codex-account":
@@ -323,6 +347,34 @@ class CliProxyIntegrationTests(unittest.TestCase):
         self.assertEqual(later["errorKind"], "network")
         self.assertEqual((gone["status"], gone["providers"]), ("error", []))
 
+    def test_a_proxy_without_the_v8_api_is_read_through_v0(self):
+        with proxy_server(api="v0") as (address, calls):
+            client = usage.CliProxyClient(address, "private-key")
+            entry = next(row for row in client.auth_files(2) if row.get("auth_index") == "codex-account")
+            self.assertTrue(client.usage(entry, "https://chatgpt.com/backend-api/wham/usage", {}, 2))
+        self.assertEqual([path for path, _key, _body in calls],
+                         ["/v8/management/credentials", "/v0/management/auth-files", "/v0/management/api-call"])
+
+    def test_only_a_missing_v8_endpoint_falls_back(self):
+        for code in (401, 429, 500):
+            with self.subTest(code=code):
+                client = usage.CliProxyClient("http://127.0.0.1:8317", "private-key")
+                error = usage.urllib.error.HTTPError("http://127.0.0.1", code, "error", {}, None)
+                with mock.patch.object(client, "key_opener") as opener:
+                    opener.return_value.open.side_effect = error
+                    with self.assertRaises(usage.ProviderFailure):
+                        client.auth_files(1)
+                    self.assertEqual(opener.return_value.open.call_count, 1)
+
+    def test_a_v8_proxy_is_never_asked_through_v0(self):
+        with proxy_server() as (address, _calls):
+            client = usage.CliProxyClient(address, "private-key")
+            client.auth_files(2)
+            with mock.patch.object(client, "send", side_effect=usage.ProviderFailure("http", "gone", 404)) as send:
+                with self.assertRaises(usage.ProviderFailure):
+                    client.request("requests/api-call", 2, {})
+        self.assertEqual([call.args[0] for call in send.call_args_list], ["/v8/management/requests/api-call"])
+
     def test_management_redirect_does_not_forward_key(self):
         with proxy_server(redirect=True) as (address, calls):
             client = usage.CliProxyClient(address, "private-key")
@@ -338,7 +390,7 @@ class CliProxyIntegrationTests(unittest.TestCase):
             with self.assertRaises(usage.ProviderFailure) as refused:
                 usage.CliProxyClient("http://192.168.1.20:8317", "private-key").auth_files(2)
         self.assertTrue(entries)
-        self.assertEqual(([path for path, _key, _body in calls], proxied), (["/v0/management/auth-files"], []))
+        self.assertEqual(([path for path, _key, _body in calls], proxied), (["/v8/management/credentials"], []))
         self.assertEqual((refused.exception.kind, refused.exception.message),
                          ("config", "The proxy management key goes over " + usage.PLAIN_HTTP_SECRET))
 
