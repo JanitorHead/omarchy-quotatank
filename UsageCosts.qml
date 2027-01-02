@@ -37,7 +37,7 @@ Item {
   property color surface: Commons.Color.popups.background
   property string fontFamily: Style.font.family
 
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   readonly property var totals: payload && payload.totals ? payload.totals : ({})
   readonly property var providers: payload ? UsageLogic.listOrEmpty(payload.providers) : []
   readonly property var models: payload ? UsageLogic.listOrEmpty(payload.models) : []
@@ -120,6 +120,7 @@ Item {
 
   signal periodRequested(int days)
   signal menuClosed()
+  signal retryRequested()
 
   implicitHeight: content.implicitHeight
   onMetricChanged: tokenDetailsExpanded = metric === "tokens"
@@ -286,30 +287,19 @@ Item {
       horizontalAlignment: Text.AlignHCenter
     }
 
-    Ui.BorderSurface {
-      id: errorCard
+    FailureCard {
+      objectName: "costsFailure"
       visible: root.errorText !== "" && !root.hasResult
       width: parent.width
-      implicitHeight: errorText.implicitHeight + contentTopInset + contentBottomInset
-      color: root.alpha(root.urgent, 0.09)
-      borderSpec: Border.flat(root.alpha(root.urgent, 0.4), Style.spacing.hairline)
-      padding: Style.spacing.xxl
       radius: Style.cornerRadius
-
-      PlainText {
-        id: errorText
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.leftMargin: errorCard.contentLeftInset
-        anchors.rightMargin: errorCard.contentRightInset
-        anchors.topMargin: errorCard.contentTopInset
-        text: root.errorText
-        color: root.urgent
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        wrapMode: Text.WordWrap
-      }
+      title: "Your costs could not be read"
+      message: root.errorText
+      actionText: "Try again"
+      actionEnabled: !root.loading
+      foreground: root.foreground
+      urgent: root.urgent
+      fontFamily: root.fontFamily
+      onActed: root.retryRequested()
     }
 
     Column {

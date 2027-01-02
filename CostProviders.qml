@@ -24,7 +24,7 @@ Column {
   property color urgent: Commons.Color.urgent
   property string fontFamily: Style.font.family
 
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   readonly property bool interactive: rows.length > 1
   readonly property int microMs: motion ? motion.duration(motion.micro) : 0
   readonly property int rowMs: motion ? motion.duration(motion.row) : 0

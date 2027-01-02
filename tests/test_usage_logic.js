@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const root = path.resolve(__dirname, "..");
 const source = fs.readFileSync(path.join(root, "UsageLogic.js"), "utf8")
   .replace(/^\.pragma library\s*/m, "");
-const context = { Array, Math, Number, String, isFinite };
+const context = { Array, Math, Number, String, isFinite, Qt: { rgba: (r, g, b, a) => ({ r, g, b, a }) } };
 vm.createContext(context);
 vm.runInContext(source, context, { filename: "UsageLogic.js" });
 
@@ -47,6 +47,7 @@ assert.equal(context.onScreen('["HNBL500080"]', mainScreen), true, "the stored J
 assert.equal(context.onScreen("[]", mainScreen), true, "the default JSON string shows the chips everywhere");
 assert.equal(context.onScreen("not json", mainScreen), true, "an unreadable value falls back to every screen");
 assert.equal(context.errorTitle({ id: "claude", name: "Claude Code", errorKind: "expired" }), "Claude Code sign-in expired");
+assert.equal(context.errorTitle({ id: "kiro", name: "Kiro", errorKind: "config" }), "Kiro cannot be read");
 
 const providers = [provider("claude", 72), provider("codex", 44), provider("kimi", null, "error")];
 const selected = context.selectedProviders(providers, { 0: "codex", 1: "kimi", length: 2 });
@@ -762,6 +763,21 @@ assert.equal(context.formatDuration(41 * 60), "41m");
 assert.equal(context.formatDuration(2 * 3600 + 5 * 60), "2h 5m");
 assert.equal(context.formatDuration(3 * 86400 + 4 * 3600), "3d 4h");
 assert.equal(context.formatDuration(null), "");
+assert.equal(context.formatDuration(3600 + 11 * 60 + 59), "1h 11m", "whole minutes left, as the reset line counts them");
+
+// Secondary text is less prominent than the main text and still reads, on dark and light themes alike.
+{
+  const color = (hex) => ({ r: parseInt(hex.slice(0, 2), 16) / 255, g: parseInt(hex.slice(2, 4), 16) / 255, b: parseInt(hex.slice(4), 16) / 255 });
+  const luminance = (c) => [c.r, c.g, c.b].map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  for (const [name, text, surface] of [["tokyo-night", "a9b1d6", "1a1b26"], ["gruvbox", "d4be98", "282828"],
+    ["catppuccin-latte", "4c4f69", "eff1f5"], ["white", "000000", "ffffff"]]) {
+    const quiet = contrast(context.quiet(color(text), color(surface)), color(surface));
+    assert.ok(quiet >= 4.5 && quiet < contrast(color(text), color(surface)), name + ": " + quiet);
+  }
+  assert.deepEqual(context.quiet(color("777777"), color("ffffff")), color("777777"), "a text that barely reads is left as it is");
+}
 
 // Threshold crossings: notify only on a move to a worse severity, seed silently on first sight.
 const reading = (key, severity) => ({ key, severity });
@@ -1245,8 +1261,8 @@ console.log("Provider setup: passed");
   assert.equal(context.costBreakdownRows({ models: [{ provider: "lab", providerName: "Lab server", model: "m", costUsd: 1, basePricedRecords: 1 }] },
     "model", "cost")[0].context, "Lab server", "a source outside the registry keeps its own name");
   assert.equal(new Set(models.map(row => row.key)).size, 4, "repeated models still get unique keys");
-  assert.equal(models[0].fraction, 1);
-  assert.equal(models[1].fraction.toFixed(4), (4.84 / 7.5).toFixed(4));
+  assert.equal(models[0].fraction.toFixed(4), (7.5 / 12.34).toFixed(4), "a bar is a share of the total");
+  assert.equal(models[1].fraction.toFixed(4), (4.84 / 12.34).toFixed(4));
   assert.equal(models[2].fraction, 0);
   assert.equal(context.costBreakdownRows(dimensions, "model", "tokens")[0].name, "kimi-k2", "Tokens ranks by tokens, priced or not");
   const projects = context.costBreakdownRows(dimensions, "project", "cost");
@@ -2311,6 +2327,11 @@ console.log("1.10 Custom account names: passed");
   assert.equal(atReset.deadline, "reset");
   assert.equal(atReset.days, 3.5);
   assert.equal(Math.round(atReset.perDay), 17, "the 60 points left over 3.5 days");
+  // Hours before the reset, no share per day: it would be more than there is.
+  const late = week({ used: 10, remaining: 90, resetsAt: NOW + 5 * HOUR });
+  const verdict = (row) => context.forecastText(context.windowForecast(row, NOW), "Used", String, context.windowLeftover(row, account(), NOW)).text;
+  assert.match(verdict(late), /^\d+% left over$/);
+  assert.equal(verdict(week()), "20% left over · use 17%/day");
   // The subscription ends in two days, before the reset: the deadline moves to that end.
   const ending = plain(context.windowLeftover(week(), account({ endsAt: NOW + 2 * DAY, endsOn: "2030-01-01", source: "manual", ended: false }), NOW));
   assert.equal(ending.deadline, "end", "the earlier subscription end is the deadline");

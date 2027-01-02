@@ -102,7 +102,7 @@ Rectangle {
         anchors.rightMargin: Style.spacing.controlGap
         anchors.verticalCenter: parent.verticalCenter
         text: "Sample account"
-        color: Qt.darker(root.foreground, 1.55)
+        color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         elide: Text.ElideRight
@@ -128,7 +128,7 @@ Rectangle {
         PlainText {
           anchors.verticalCenter: parent.verticalCenter
           text: (root.styleIndex + 1) + " / " + UsageLogic.METER_STYLES.length
-          color: Qt.darker(root.foreground, 1.55)
+          color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
         }
@@ -200,7 +200,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         text: "In the account list"
-        color: Qt.darker(root.foreground, 1.55)
+        color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
       }

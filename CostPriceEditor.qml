@@ -104,7 +104,7 @@ Column {
   Label {
     text: "USD per million tokens. An empty cache price uses the input price."
     font.pixelSize: Style.font.caption
-    color: Qt.darker(root.foreground, 1.5)
+    color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
   }
   Label { visible: root.loadError !== ""; text: root.loadError; color: root.urgent }
   Ui.Button {

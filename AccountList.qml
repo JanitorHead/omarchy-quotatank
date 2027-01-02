@@ -130,7 +130,7 @@ Column {
       anchors.leftMargin: Style.spacing.controlGap
       anchors.verticalCenter: parent.verticalCenter
       text: root.headerText
-      color: Qt.darker(root.foreground, 1.55)
+      color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
       horizontalAlignment: Text.AlignRight

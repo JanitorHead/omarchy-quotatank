@@ -802,11 +802,28 @@ function paceForWindow(row, nowSeconds) {
   return result
 }
 
-// Compact countdown: "3d 4h", "2h 5m", "41m".
+// Secondary text on `surface`: `text` drawn toward it, by half at most, and never under 4.5:1. Darkening the text
+// instead would make it stand out more than the main text on a light theme.
+function quiet(text, surface) {
+  function channel(value) { return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4) }
+  function luminance(r, g, b) { return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b) }
+  var behind = luminance(surface.r, surface.g, surface.b)
+  for (var step = 9; step > 0; step--) {
+    var share = step / 20
+    var r = text.r + (surface.r - text.r) * share
+    var g = text.g + (surface.g - text.g) * share
+    var b = text.b + (surface.b - text.b) * share
+    var own = luminance(r, g, b)
+    if ((Math.max(own, behind) + 0.05) / (Math.min(own, behind) + 0.05) >= 4.5) return Qt.rgba(r, g, b, 1)
+  }
+  return text
+}
+
+// Compact countdown: "3d 4h", "2h 5m", "41m". Whole minutes that are left, as Panel.durationUntil counts them.
 function formatDuration(seconds) {
   var value = finiteOrNull(seconds)
   if (value === null) return ""
-  var minutes = Math.max(0, Math.round(value / 60))
+  var minutes = Math.max(0, Math.floor(Math.round(value) / 60))
   var days = Math.floor(minutes / 1440)
   var hours = Math.floor((minutes % 1440) / 60)
   var rest = minutes % 60
@@ -2259,7 +2276,7 @@ function errorTitle(provider) {
   if (!provider) return "Provider unavailable"
   var name = String(provider.name || provider.id || "Provider")
   switch (provider.errorKind) {
-  case "config": return "CLIProxyAPI configuration required"
+  case "config": return name + " cannot be read"
   case "no_credentials": return name + " sign-in required"
   case "expired": return name + " sign-in expired"
   case "rate_limited": return name + " is rate limited"
@@ -2482,10 +2499,11 @@ function costBreakdownRows(payload, mode, metric) {
     if (left.tokens !== right.tokens) return right.tokens - left.tokens
     return left.name < right.name ? -1 : (left.name > right.name ? 1 : 0)
   })
-  var peak = 0
-  for (var j = 0; j < rows.length; j++) if (rows[j].value !== null) peak = Math.max(peak, rows[j].value)
+  // Each bar is a share of the total, as in the providers above.
+  var total = 0
+  for (var j = 0; j < rows.length; j++) if (rows[j].value !== null) total += rows[j].value
   for (var k = 0; k < rows.length; k++)
-    rows[k].fraction = peak > 0 && rows[k].value !== null ? rows[k].value / peak : 0
+    rows[k].fraction = total > 0 && rows[k].value !== null ? rows[k].value / total : 0
   return rows
 }
 
@@ -4366,7 +4384,8 @@ function meterStyle(id) {
 }
 
 // The limit card's verdict beside the reset line. `clock(epochSeconds)` formats a time. `leftover` (from
-// `windowLeftover`) replaces the calm verdicts: what is left over at the deadline, and the share per day to spend it.
+// `windowLeftover`) replaces the calm verdicts: what is left over at the deadline, and the share per day to spend it
+// while a day or more remains.
 function forecastText(forecast, mode, clock, leftover) {
   if (!forecast) return { text: "", urgent: false }
   var pace = forecast.pace
@@ -4375,7 +4394,7 @@ function forecastText(forecast, mode, clock, leftover) {
   if (leftover && (pace.state === "projecting" || pace.state === "no-usage")) {
     // The reset is the date beside it; only the other deadline, the subscription's end, needs naming.
     return { text: Math.round(leftover.percent) + "% left over" + (leftover.deadline === "end" ? " when it ends" : "")
-      + " · use " + Math.round(leftover.perDay) + "%/day", urgent: false }
+      + (leftover.days >= 1 ? " · use " + Math.round(leftover.perDay) + "%/day" : ""), urgent: false }
   }
   if (pace.state === "projecting") return { text: "lasts until reset", urgent: false }
   if (pace.state === "idle") return { text: "idle " + formatDuration(pace.idleSeconds), urgent: false }

@@ -330,7 +330,7 @@ ShellRoot {
       // Provider tiles keep their delegates across readings: a tick changes figures, not tiles.
       var tileOptions = function (figure) {
         return ["claude", "codex"].map(function (id) { return { value: id, label: id, name: id, iconUrl: "", mark: "C", figure: figure,
-          unit: "used", fill: 0.4, alert: false, failed: false, dots: null } })
+          unit: "used", fill: 0.4, metered: true, alert: false, failed: false, dots: null } })
       }
       root.widget = create("ProviderTiles.qml", stage.host, { y: 300, width: 400, options: tileOptions("40%"), motion: motion })
       card.open = false

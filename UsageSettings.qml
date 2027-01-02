@@ -801,7 +801,7 @@ Column {
           PlainText {
             anchors.verticalCenter: parent.verticalCenter
             text: "Same computer:"
-            color: Qt.darker(root.foreground, 1.5)
+            color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
@@ -1222,7 +1222,7 @@ Column {
                     width: Style.space(3)
                     height: width
                     radius: width / 2
-                    color: grip.hot ? root.foreground : Qt.darker(root.foreground, 1.7)
+                    color: grip.hot ? root.foreground : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
                   }
                 }
               }
@@ -1260,7 +1260,7 @@ Column {
                 objectName: "status-" + providerRow.providerId
                 visible: text !== ""
                 text: rowSetup.pending ? root.pendingSetupText : providerRow.status ? providerRow.status.text : ""
-                color: !rowSetup.pending && providerRow.status && providerRow.status.tone === "error" ? root.urgent : Qt.darker(root.foreground, 1.5)
+                color: !rowSetup.pending && providerRow.status && providerRow.status.tone === "error" ? root.urgent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
                 maximumLineCount: 2
                 elide: Text.ElideRight
               }
@@ -2286,7 +2286,7 @@ Column {
   }
 
   component Hint: Label {
-    color: Qt.darker(root.foreground, 1.5)
+    color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
     font.pixelSize: Style.font.caption
   }
 
@@ -2297,7 +2297,7 @@ Column {
     property var line: ({ tone: "off", text: "" })
     readonly property bool filled: line.tone === "ok" || line.tone === "error"
     readonly property color toneColor: line.tone === "error" ? root.urgent
-      : line.tone === "ok" ? Commons.Color.accent : Qt.darker(root.foreground, 1.5)
+      : line.tone === "ok" ? Commons.Color.accent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
     visible: String(line.text || "") !== ""
     width: parent.width
     implicitHeight: statusText.implicitHeight
@@ -2321,7 +2321,7 @@ Column {
       x: statusDot.width + Style.spacing.sm
       width: parent.width - x
       text: statusLine.line.text
-      color: statusLine.line.tone === "error" ? root.urgent : Qt.darker(root.foreground, 1.5)
+      color: statusLine.line.tone === "error" ? root.urgent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
     }
   }
 
@@ -2413,7 +2413,7 @@ Column {
       id: resultMark
       width: Style.space(10)
       text: result.line.tone === "ok" ? "✓" : result.line.tone === "error" ? "✕" : "›"
-      color: result.line.tone === "error" ? root.urgent : result.line.tone === "ok" ? Commons.Color.accent : Qt.darker(root.foreground, 1.5)
+      color: result.line.tone === "error" ? root.urgent : result.line.tone === "ok" ? Commons.Color.accent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
       font.bold: true
@@ -2426,7 +2426,7 @@ Column {
       // Commands such as omp auth-gateway stay whole at a line break: word joiners hold their hyphens.
       text: String(result.line.text).replace(/(\w)-(?=\w)/g, "$1\u2060-\u2060")
       font.pixelSize: Style.font.caption
-      color: result.line.tone === "error" ? root.urgent : result.line.tone === "ok" ? root.foreground : Qt.darker(root.foreground, 1.5)
+      color: result.line.tone === "error" ? root.urgent : result.line.tone === "ok" ? root.foreground : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
       Behavior on color { ColorAnimation { duration: root.microMs } }
     }
     SequentialAnimation {
@@ -2626,7 +2626,7 @@ Column {
       width: Style.space(20)
       horizontalAlignment: Text.AlignHCenter
       text: pageRow.icon
-      color: pageRow.activeFocus || pageHover.hovered ? Commons.Color.accent : Qt.darker(root.foreground, 1.3)
+      color: pageRow.activeFocus || pageHover.hovered ? Commons.Color.accent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
       font.family: root.fontFamily
       font.pixelSize: Style.font.iconLarge
     }
@@ -2651,7 +2651,7 @@ Column {
         width: parent.width
         visible: text !== ""
         text: pageRow.summary
-        color: Qt.darker(root.foreground, 1.5)
+        color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         elide: Text.ElideRight
@@ -2663,7 +2663,7 @@ Column {
       anchors.rightMargin: Style.spacing.lg
       anchors.verticalCenter: parent.verticalCenter
       text: "›"
-      color: Qt.darker(root.foreground, 1.5)
+      color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
       font.family: root.fontFamily
       font.pixelSize: Style.font.body
     }
@@ -3251,7 +3251,7 @@ Column {
         onActiveFocusChanged: if (activeFocus) root.revealRequested(checkButton)
       }
     }
-    Hint { visible: backup.status !== ""; text: backup.status; color: backup.failed ? root.urgent : Qt.darker(root.foreground, 1.5) }
+    Hint { visible: backup.status !== ""; text: backup.status; color: backup.failed ? root.urgent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background) }
     // What to bring back, like Raycast's import checklist: preferences, keys and tokens, or both.
     SwitchRow {
       id: restorePreferences

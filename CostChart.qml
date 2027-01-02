@@ -29,7 +29,7 @@ Item {
   property string clockFormat: "HH:mm"
   property int hoveredIndex: -1
 
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   // Without Panel's Motion nothing animates, as with reduced motion.
   readonly property int microMs: motion ? motion.duration(motion.micro) : 0
   readonly property int rowMs: motion ? motion.duration(motion.row) : 0
@@ -490,7 +490,7 @@ Item {
         PlainText {
           visible: !!readout.bucket && readout.bucket.gap
           text: "No history"
-          color: Qt.darker(Commons.Color.tooltip.text, 1.25)
+          color: UsageLogic.quiet(Commons.Color.tooltip.text, Commons.Color.tooltip.background)
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
         }
@@ -571,7 +571,7 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       text: line.label
       elide: Text.ElideRight
-      color: line.strong ? Commons.Color.tooltip.text : Qt.darker(Commons.Color.tooltip.text, 1.25)
+      color: line.strong ? Commons.Color.tooltip.text : UsageLogic.quiet(Commons.Color.tooltip.text, Commons.Color.tooltip.background)
       font.family: root.fontFamily
       font.pixelSize: line.strong ? Style.font.bodySmall : Style.font.caption
       font.weight: line.strong ? Font.DemiBold : Font.Normal

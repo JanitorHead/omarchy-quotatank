@@ -1,5 +1,7 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
+import "UsageLogic.js" as UsageLogic
 
 // A limit's live rate as a small chip: a dot that beats with the meter while the account spends and the
 // rate ("24%/h"), or "idle", "quiet", "used up". Red when the limit runs out before its reset.
@@ -14,7 +16,7 @@ Item {
   property string fontFamily: Style.font.family
 
   readonly property bool moving: !!model && model.moving
-  readonly property color tone: !model ? foreground : model.exhausted || model.runsOut ? urgent : moving ? accent : Qt.darker(foreground, 1.55)
+  readonly property color tone: !model ? foreground : model.exhausted || model.runsOut ? urgent : moving ? accent : UsageLogic.quiet(foreground, Commons.Color.popups.background)
   readonly property bool beating: moving && !!motion && !motion.reduced
   readonly property real beat: beating ? 0.5 - 0.5 * Math.cos(2 * Math.PI * ((motion.liveSeconds / model.period) % 1)) : 1
 

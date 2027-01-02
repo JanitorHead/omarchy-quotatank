@@ -20,7 +20,7 @@ Column {
   property color urgent: Commons.Color.urgent
   property string fontFamily: Style.font.family
 
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   readonly property var grid: UsageLogic.costHeatmapGrid(heatmap, metric)
   readonly property var cells: grid ? grid.cells : []
   readonly property int cellCount: cellRepeater.count

@@ -498,6 +498,16 @@ ShellRoot {
           + answerOf([Object.assign(root.weekly(100), untimed), roomy]))
         root.check(answerOf([Object.assign(root.weekly(40), untimed)]) === "40% used|of the weekly limit|false", "a limit without a reset time says its use")
         root.check(answerOf([Object.assign(root.weekly(40), untimed, { label: "Pro · Daily limit" })]) === "40% used|of Pro · Daily limit|false", "a model's limit keeps its name")
+        // A low balance is what is left on the tile too, and a prepaid one without a size has no meter to fill.
+        function balanceTile(remaining, total) {
+          var tile = w.providerTile({ id: "openrouter", name: "OpenRouter", status: "ok", windows: [],
+            credits: { currency: "USD", spendable: remaining, remaining: remaining, total: total, used: total === null ? null : total - remaining } })
+          return tile.figure + " " + tile.unit + " " + tile.metered
+        }
+        root.check(balanceTile(3.4, 100) === "$3.40 left true", "a low balance: " + balanceTile(3.4, 100))
+        root.check(balanceTile(60, 100) === "$40.00 used true", "a balance with room: " + balanceTile(60, 100))
+        root.check(balanceTile(12.5, null) === "$12.50 left false", "a balance without a size: " + balanceTile(12.5, null))
+        root.check(w.providerTile({ id: "kimi", status: "error", errorKind: "expired", windows: [] }).metered === false, "a failure has no meter")
         // The detail lives in the panel's popup: walk it from its content root.
         var content = w.accountList
         while (content.parent) content = content.parent
