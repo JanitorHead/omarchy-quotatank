@@ -232,7 +232,19 @@ class FetchTests(KiroTestCase):
         with mock.patch.object(usage, "http_json") as http:
             result = usage.fetch_kiro(3)
         self.assertEqual(result["errorKind"], "config")
+        self.assertIn("ap-south-1", result["message"])
         http.assert_not_called()
+
+    def test_an_unusable_profile_is_not_replaced_by_the_token_region(self):
+        for arn in ("not-an-arn", "arn:aws:codewhisperer:ap-south-1:123:profile/ABC"):
+            with self.subTest(arn=arn):
+                (self.data / "data.sqlite3").unlink(missing_ok=True)
+                self.write_store(token={"access_token": ACCESS, "expires_at": "2099-01-01T00:00:00Z",
+                                        "region": "us-east-1"}, profile=arn)
+                with mock.patch.object(usage, "http_json") as http:
+                    result = usage.fetch_kiro(3)
+                self.assertEqual(result["errorKind"], "config")
+                http.assert_not_called()
 
 
 class DetectTests(KiroTestCase):

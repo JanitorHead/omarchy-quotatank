@@ -3141,6 +3141,11 @@ def fetch_kiro(timeout: float) -> dict[str, Any]:
         body = {}
     endpoint = KIRO_ENDPOINTS.get(region)
     if endpoint is None:
+        if region and not arn:
+            # An IAM Identity Center sign-in also lands here until kiro-cli saves its profile.
+            return error_provider(provider_id, "config",
+                                  f"Kiro usage cannot be read for a sign-in in {region}. "
+                                  "With a company account, run `kiro-cli` once, then refresh.")
         return error_provider(provider_id, "config",
                               "kiro-cli has no supported usage profile yet. Run `kiro-cli` once, then refresh.")
     try:
