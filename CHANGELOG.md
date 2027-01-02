@@ -22,6 +22,7 @@ All notable changes to this project will be documented here. The format follows
 ### Fixed
 
 - **Secondary text reads on every theme.** It was darkened from the text color, so on light themes it stood out more than the main text, and on several dark ones it was too faint.
+- A field you are typing in stays in view when rows appear above it, as when the costs scan brings the models a custom price can use.
 - `use 503%/day` no longer shows when a limit resets in less than a day.
 - A provider with a setup problem is named in its error; every one said `CLIProxyAPI configuration required`.
 - The same reset no longer reads `1h 11m` in one place and `1h 12m` in another.

@@ -1764,6 +1764,8 @@ Ui.Panel {
       Timer {
         id: settingsRevealTimer
         property var item: null
+        // Where the last reveal left the view: still there, nobody has scrolled since.
+        property real revealedY: -1
         interval: 0
         onTriggered: {
           if (!root.configuring || !root.opened || !item || !item.visible) return
@@ -1775,6 +1777,7 @@ Ui.Panel {
           if (point.y < target) target = point.y
           else if (bottom > target + panelFlick.height) target = bottom - panelFlick.height
           panelFlick.contentY = root.clamp(target, 0, Math.max(0, panelFlick.contentHeight - panelFlick.height))
+          revealedY = panelFlick.contentY
         }
       }
 
@@ -1786,6 +1789,14 @@ Ui.Panel {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
+        // Rows can still appear above a field just revealed, as when a scan brings the models each custom price offers:
+        // it stays in view while it has the focus.
+        onContentHeightChanged: {
+          var item = settingsRevealTimer.item
+          // Within a pixel: the view rounds where it is put.
+          if (root.configuring && item && item.activeFocus && Math.abs(contentY - settingsRevealTimer.revealedY) < 1)
+            settingsRevealTimer.restart()
+        }
         // A fractional height difference from fitting must not paint a scrollbar over the content.
         interactive: contentHeight > height + 1
         ScrollBar.vertical: ScrollBar { policy: panelFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
