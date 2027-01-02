@@ -58,11 +58,29 @@ class CliProxyTests(unittest.TestCase):
             self.assertEqual(usage.collect_cliproxy(["claude"], 1, "https://proxy.test", Path("key")), ([], [], []))
         request.assert_not_called()
 
+    def test_a_sign_in_the_proxy_cannot_renew_is_read_while_it_works(self):
+        client = mock.Mock()
+        client.usage.return_value = fixture("cliproxy-codex-usage.json")
+        entry = {"provider": "codex", "auth_index": "a", "chatgpt_account_id": "account",
+                 "requires_sign_in": True, "renewal_state": "sign_in_required"}
+        row = usage.fetch_cliproxy_account("codex", entry, client, 2)
+        self.assertEqual((row["status"], row.get("stale"), row["credits"]["resetCreditsAvailable"]), ("ok", None, 2))
+        client.usage.side_effect = usage.ProviderFailure("expired", "The managed sign-in was rejected.")
+        self.assertEqual(usage.fetch_cliproxy_account("codex", entry, client, 2)["errorKind"], "expired")
+
+    def test_a_signed_out_account_past_the_deadline_still_says_so(self):
+        quota = {"observed_at": "2030-03-17T17:00:00Z", "signals": self.codex_signals()}
+        entry = {"provider": "codex", "auth_index": "a", "renewal_state": "expired_sign_in_required", "quota": quota}
+        with mock.patch.object(usage.time, "time", return_value=1900000000):
+            row = usage.fetch_cliproxy_account("codex", entry, mock.Mock(), 0)
+        self.assertEqual((row["status"], row["errorKind"]), ("error", "expired"))
+
     def test_an_account_signed_out_of_the_proxy_shows_no_limits_and_causes_no_request(self):
         for provider_id in usage.CLIPROXY_QUOTA_PROVIDERS:
             with self.subTest(provider=provider_id):
                 client = mock.Mock()
                 entry = {"provider": provider_id, "auth_index": "a", "chatgpt_account_id": "account", "requires_sign_in": True,
+                         "renewal_state": "expired_sign_in_required",
                          "quota": {"observed_at": "2030-03-17T17:00:00Z", "signals": self.codex_signals()}}
                 row = usage.fetch_cliproxy_account(provider_id, entry, client, 2)
                 self.assertEqual((row["status"], row["errorKind"], row["windows"]), ("error", "expired", []))
@@ -103,6 +121,11 @@ class CliProxyTests(unittest.TestCase):
                 self.assertIn("no subscription limits", row["notice"])
         self.assertEqual(self.read_plugin([])["errorKind"], "malformed")
 
+    def test_a_quota_plugin_answer_with_more_limits_than_shown_says_so(self):
+        row = self.read_plugin({"groups": [{"displayName": f"Model {index}", "buckets": [{"window": "weekly", "remainingFraction": 1}]}
+                                           for index in range(20)]})
+        self.assertEqual(row["notice"], "Only the first 16 of this account's 20 limits are shown.")
+
     def test_accounts_with_a_lookup_use_it_even_with_a_quota_plugin(self):
         for provider, answer in (("codex", fixture("cliproxy-codex-usage.json")), ("kimi", {"usage": {"used": 1, "limit": 4}}),
                                  ("antigravity", {"groups": [{"displayName": "Gemini", "buckets": [
@@ -136,6 +159,29 @@ class CliProxyTests(unittest.TestCase):
                 mock.patch.object(usage.CliProxyClient, "request", return_value={"groups": []}):
             rows, found, _aliases = usage.collect_cliproxy(["opencode", "gemini", "grok"], 1, "https://proxy.test", Path("key"))
         self.assertEqual(([row["id"] for row in rows], found), (["opencode", "grok"], ["grok", "opencode"]))
+
+    def test_a_kimi_ai_account_is_read_beside_the_kimi_com_one_with_its_email(self):
+        entries = [{"provider": name, "auth_index": name, "email": "me@example.com"} for name in ("kimi", "kimi-ai")]
+        with mock.patch.object(usage, "read_cliproxy_key", return_value="key"), \
+                mock.patch.object(usage.CliProxyClient, "auth_files", return_value=entries), \
+                mock.patch.object(usage.CliProxyClient, "usage", return_value={"usage": {"used": 1, "limit": 4}}) as lookup:
+            rows, _found, aliases = usage.collect_cliproxy(["kimi"], 1, "https://proxy.test", Path("key"), {"kimi": {"me@example.com"}})
+        self.assertEqual([call.args[1] for call in lookup.call_args_list], ["https://api.kimi.ai/coding/v1/usages"])
+        self.assertEqual(len(aliases), 1)
+        native = dict(usage.base_provider("kimi"), account="me@example.com")
+        self.assertFalse(usage.same_proxy_account(native, rows[0]["accounts"][0]))
+        self.assertTrue(usage.same_proxy_account(native, dict(native)))
+
+    def test_an_account_named_by_email_only_on_the_proxy_is_matched_by_its_limits(self):
+        def reading(account, resets_at):
+            return dict(usage.base_provider("opencode"), account=account, windows=[usage.make_window("weekly", "Weekly limit", 20, resets_at, 604800)])
+        self.assertTrue(usage.same_proxy_account(reading("", 1900000123), reading("me@example.com", 1900000123)))
+        self.assertFalse(usage.same_proxy_account(reading("", 1900000123), reading("me@example.com", 1900007777)))
+
+    def test_claude_accounts_an_older_version_saved_from_the_proxy_are_not_shown(self):
+        saved = {"providers": [usage.base_provider("claude"), usage.base_provider("codex")], "detected": ["claude", "codex"]}
+        answer = usage.proxy_answer(saved, ["claude", "codex"])
+        self.assertEqual(([row["id"] for row in answer["providers"]], answer["detected"]), (["codex"], ["codex"]))
 
     def test_accounts_read_fine_elsewhere_are_not_queried_again(self):
         entries = [{"provider": "kimi", "auth_index": "a", "email": "Me@example.com"},
@@ -277,6 +323,12 @@ class CliProxyTests(unittest.TestCase):
         self.assertEqual([(window["used"], window["remaining"], window["resetsAt"]) for window in row["windows"]
                           if window["id"] == "codex-primary"], [(0, 100, None)])
 
+    def test_a_last_response_without_limits_does_not_hide_the_ones_seen_before(self):
+        bare = {"observed_at": "2030-03-17T17:45:00Z", "signals": {"Retry-After": "30"}}
+        row = self.read_codex(bare, {"gpt-a": {"observed_at": "2030-03-17T17:40:00Z", "signals": self.codex_signals()}})
+        self.assertEqual((row["status"], row["readAt"]), ("ok", "2030-03-17T17:40:00+00:00"))
+        self.assertEqual([window["used"] for window in row["windows"]], [42, 39])
+
     def test_a_failed_codex_lookup_stays_an_error_without_limits_the_proxy_saw(self):
         for quota in (None, "odd", {"signals": {}}, {"observed_at": "soon", "signals": self.codex_signals()},
                       {"observed_at": "2030-03-17T17:00:00Z", "signals": {"X-Codex-Plan-Type": "plus"}}):
@@ -338,6 +390,19 @@ class CliProxyTests(unittest.TestCase):
                                      (used, resets, True, "rate_limited"))
                 kept = json.loads((Path(temporary) / "readings.json").read_text())["readings"]
                 self.assertEqual(session(kept["codex"]["reading"]), 42, "the fallback is not saved as a good reading")
+
+    def test_a_newer_saved_reading_wins_whatever_the_lookup_failed_with(self):
+        now = 1900000000
+        saved = dict(usage.base_provider("codex"), accountId="a", windows=[usage.make_window("codex-primary", "5-hour limit", 80, None, 1)])
+        for kind, code in (("malformed", None), ("http", 404), ("http", 503)):
+            with self.subTest(kind=kind, code=code), tempfile.TemporaryDirectory() as temporary:
+                failed = self.read_codex({"observed_at": "2030-03-17T12:00:00Z", "signals": self.codex_signals()},
+                                         failure=usage.ProviderFailure(kind, "No.", code))
+                failed["accountId"] = "a"
+                usage.update_and_attach_history([dict(saved, accounts=[dict(saved)])], Path(temporary), now - 300)
+                shown = [dict(failed, accounts=[dict(failed)])]
+                usage.update_and_attach_history(shown, Path(temporary), now)
+                self.assertEqual([row["windows"][0]["used"] for row in (shown[0], *shown[0]["accounts"])], [80, 80])
 
     def test_codex_banked_resets_are_per_account_and_work_without_paid_credits(self):
         client = mock.Mock()
@@ -446,10 +511,10 @@ class CliProxyTests(unittest.TestCase):
         with mock.patch.object(usage, "read_cliproxy_key", return_value="key"), \
                 mock.patch.object(usage.CliProxyClient, "auth_files", return_value=entries[:1]), \
                 mock.patch.object(usage.time, "monotonic", side_effect=[0, 2]), \
-                mock.patch.object(usage, "fetch_cliproxy_account") as fetch:
+                mock.patch.object(usage.CliProxyClient, "usage") as lookup:
             result = usage.collect_cliproxy(["kimi"], 1, "https://proxy.test", Path("key"))[0][0]
         self.assertEqual(result["errorKind"], "timeout")
-        fetch.assert_not_called()
+        lookup.assert_not_called()
 
 
 @contextlib.contextmanager

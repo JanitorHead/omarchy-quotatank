@@ -109,7 +109,7 @@ The OpenCode provider reads the sign-in OpenCode saved, and never renews or rewr
 
 ### OpenRouter
 
-OpenRouter has no CLI sign-in and is off by default. Turn on its **Monitor** switch under **Settings → Providers**, then paste a key in the **API key** editor that appears under it and press **Save**. CLIProxyAPI does not report it.
+OpenRouter has no CLI sign-in and is off by default. Turn on its **Monitor** switch under **Settings → Providers**, then paste a key in the **API key** editor that appears under it and press **Save**.
 
 OpenRouter is measured in money as well as limits:
 
@@ -151,7 +151,7 @@ install -d -m 700 "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/quotatank"
 
 The collector lists the managed accounts and asks CLIProxyAPI to make read-only upstream quota calls using `$TOKEN$` substitution; provider tokens stay on the server. Antigravity needs the account's project ID. When Codex's call fails, the account shows the limits OpenAI named in the last response the proxy passed on for it in the past 24 hours, marked with the failure and their time, unless Quotatank has a newer reading. Paused accounts stay visible without being queried. A proxy that stops answering keeps showing its last accounts, marked stale, and the proxy section says what went wrong; when the proxy cannot read an account another source read fine, that account only gets a note.
 
-Each proxy account is its own row in Limits, with its label, plan, limits and resets; percentages are never added across accounts. Codex shows the overall weekly limit first, with **Codex Pro · 20×** and **Codex Pro · 5×** taken from the reported plan tier, and a badge with its banked manual resets, including zero. At most 32 accounts per provider are checked, four at a time, with a shared deadline.
+Each proxy account is its own row in Limits, with its label, plan, limits and resets; percentages are never added across accounts. Codex shows the overall weekly limit first, with **Codex Pro · 20×** and **Codex Pro · 5×** taken from the reported plan tier, and a badge with its banked manual resets, including zero, unless it shows what the proxy last saw, which doesn't count them. At most 32 accounts per provider are checked, four at a time, with a shared deadline.
 
 Click a nonzero **banked resets** badge on a proxy account to review its reset credits. The confirmation shows each reset's effect and expiry, selects the earliest expiry first (non-expiring credits last), and lets you choose another credit before **Apply reset**. It spends one credit on that account only, through the proxy that read it, then refreshes usage. Confirmations expire after two minutes and are dismissed when the connection changes. If the outcome is uncertain, **Retry same reset** reuses the original request identifier; closing the popup keeps that retry while the widget stays loaded. The upstream reset endpoints are internal ChatGPT APIs and may change.
 

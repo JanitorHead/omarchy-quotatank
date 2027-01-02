@@ -111,7 +111,7 @@ def proxy_entry(client, provider_id, account_id, remaining):
     if not isinstance(account_id, str) or not re.fullmatch(r"[0-9a-f]{16}", account_id):
         raise usage.ProviderFailure("config", "Invalid reset account.")
     matches = [entry for entry in client.auth_files(remaining())
-               if str(entry.get("provider") or entry.get("type") or "").lower() == provider_id
+               if usage.proxy_provider_id(entry) == provider_id
                and usage.cliproxy_account_record(provider_id, entry)["accountId"] == account_id]
     if len(matches) != 1:
         raise usage.ProviderFailure("config", "This account changed or is unavailable. Refresh its usage first.")

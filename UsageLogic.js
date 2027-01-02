@@ -2635,8 +2635,7 @@ function syncKeyedOrder(list, keys) {
 
 var SOURCE_KINDS = ["computer", "proxy", "t3"]
 var SOURCE_LIMIT = 16
-// The providers a CLIProxyAPI server has limits for (CLIPROXY_QUOTA_PROVIDERS in scripts/usage-fetch.py). Claude is
-// not one: only Claude Code may read a Claude subscription's limits.
+// What the old proxy mode monitored: the providers settings saved with it are upgraded to.
 var PROXY_PROVIDERS = ["codex", "kimi", "antigravity"]
 var SOURCE_FIELDS = {
   computer: ["host"],
