@@ -365,6 +365,12 @@ ShellRoot {
     check(ompEnded.visible && ompLines(ompEnded)[0] !== " ", "an ended omp account keeps the routing block visible")
     rising.liveFigure = true
     check(find(rising, "limitFigure").text === "70%", "a limit nobody is spending has no live decimals")
+    rising.spending = true
+    var spentWindow = rising.window
+    rising.window = session(0, 0)
+    check(find(rising, "limitFigure").text === "0%", "nor does one the spending does not reach: " + find(rising, "limitFigure").text)
+    rising.window = spentWindow
+    rising.spending = false
     rising.liveFigure = false
     // Spending: the meter would sweep, but reduced motion keeps it still; the live figure climbs.
     rising.spending = true
@@ -573,7 +579,7 @@ ShellRoot {
         root.check(root.widget.limitCards.count === UsageLogic.USAGE_LIST_LIMITS.windows,
           "a card per kept limit: " + root.widget.limitCards.count)
         root.check(!root.widget.setupWanted && !root.widget.configuring, "settings carried over from before skip setup")
-        // A failure offers what can mend it: signing in, reading again, or nothing here (a setup problem).
+        // A failure offers to sign in when that is the way out and a click does it, else to read again.
         var failureCard = root.widget.accountList
         while (failureCard.parent) failureCard = failureCard.parent
         failureCard = root.find(failureCard, "providerFailure")
@@ -585,7 +591,7 @@ ShellRoot {
         }
         root.check(actionFor("timeout") === "Try again", "a failed read: " + actionFor("timeout"))
         root.check(actionFor("expired") === "Sign in", "an expired sign-in: " + actionFor("expired"))
-        root.check(actionFor("config") === "", "a setup problem: " + actionFor("config"))
+        root.check(actionFor("config") === "Try again", "a setup problem: " + actionFor("config"))
         // A fresh install, with a bar that saves: setup first, then Limits.
         root.fresh = Qt.createComponent(Quickshell.env("QUOTATANK_REPO_URL") + "/Panel.qml").createObject(host, {
           moduleName: "test.fresh", ipcTarget: "test.fresh", bar: savingBar, settings: {} })

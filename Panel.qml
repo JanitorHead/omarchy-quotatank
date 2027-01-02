@@ -2170,15 +2170,13 @@ Ui.Panel {
               readonly property var entry: root.accountOverview || !root.provider ? null : UsageLogic.localProvider(root.provider.id)
               readonly property var setup: UsageLogic.setupActionFor(entry, root.provider, backend.payload, backend.mainComputer)
               readonly property bool offered: setup.kind === "signin" || setup.kind === "install"
-              // Reading again can mend it: not a missing key or a setup problem.
-              readonly property bool retries: !!root.detail && root.detail.errorKind !== "config" && !UsageLogic.errorNeedsSignIn(root.detail.errorKind)
               objectName: "providerFailure"
               visible: !!root.detail && root.detail.status === "error"
               width: parent.width
               radius: root.usageCardRadius
               title: UsageLogic.errorTitle(root.detail)
               message: root.errorBody(root.detail, offered)
-              actionText: !offered ? (retries ? "Try again" : "") : root.setupWatchId !== "" && entry && root.setupWatchId === entry.id ? "Waiting for the sign-in…" : setup.label
+              actionText: !offered ? "Try again" : root.setupWatchId !== "" && entry && root.setupWatchId === entry.id ? "Waiting for the sign-in…" : setup.label
               actionTooltip: offered ? setup.command : ""
               actionEnabled: offered || !backend.loading
               foreground: root.foreground
@@ -2458,8 +2456,9 @@ Ui.Panel {
     readonly property string level: provider ? root.moneySeverityOf(provider) : "none"
     readonly property bool stressed: !!provider && root.moneyIsLow(provider)
     // The spending limit that holds the balance back has this same meter in its own card, unless a low balance turns
-    // this one to what is left.
-    readonly property bool limitShowsIt: !!view && view.limit !== null && !stressed
+    // this one alone to what is left.
+    readonly property bool limitShowsIt: !!view && view.limit !== null
+      && root.moneyMode(provider, root.selectedQuotaMode) === root.selectedQuotaMode
     readonly property bool hasBalance: !!credits && credits.remaining !== null && credits.remaining !== undefined
     readonly property var spend: credits && credits.spend ? credits.spend : ({})
     // The headline already carries the balance and how long it lasts, unless a limit runs out first.

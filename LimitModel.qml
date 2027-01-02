@@ -41,6 +41,8 @@ QtObject {
   readonly property bool exhausted: !!pace && pace.exhausted === true
   // Spending now on a limit that is not used up: the meter moves.
   readonly property bool moving: live.moving === true
+  // The figure goes up: spending, on a limit that spending reaches.
+  readonly property bool rising: moving && !!forecast && forecast.rate > 0
   readonly property real ratePerHour: live.ratePerHour
   // Rate against what the limit bears until its reset (1 = it runs out right at the reset), for colours;
   // the same in steps of 0.25 for speeds (it holds still between real changes of pace, so animations on
