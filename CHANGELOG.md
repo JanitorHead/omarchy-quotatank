@@ -4,7 +4,9 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 3.6.0
+
+Accounts on a CLIProxyAPI 8.2 server are read again, more of its providers too, and Kiro works with an AWS Builder ID.
 
 ### Changed
 
@@ -15,7 +17,7 @@ All notable changes to this project will be documented here. The format follows
 
 - **Accounts on CLIProxyAPI 8.2.0 and newer are read again.** That release removed the management API Quotatank used; it now uses the v8 one, and the old one on a proxy that does not have it.
 - **Kimi accounts signed in at kimi.ai are read from the proxy,** not only those of kimi.com.
-- **Kiro reads AWS Builder ID sign-ins.** `kiro-cli` only saves an `api.codewhisperer.profile` ARN for IAM Identity Center accounts; when no profile ARN is present, Quotatank now uses the token's region and omits `profileArn` from `GetUsageLimits`.
+- **Kiro reads AWS Builder ID sign-ins,** which have no profile: Quotatank uses the region of the sign-in instead. When Kiro has no usage service in that region, the error names it.
 
 ## 3.5.0
 
