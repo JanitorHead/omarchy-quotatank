@@ -276,7 +276,7 @@ Item {
     }
 
     PlainText {
-      visible: root.loading && !root.hasResult
+      visible: root.loading && !root.hasResult && root.errorText === ""
       width: parent.width
       topPadding: Style.spacing.huge
       bottomPadding: Style.spacing.huge

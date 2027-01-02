@@ -72,7 +72,7 @@ Item {
   // The figure of a LimitModel on the chosen side: "72%", or "72.03%" with Live figure while it goes up.
   function figureText(limit) {
     if (!limit || !limit.known) return "—"
-    if (root.liveFigure && !!limit.forecast && limit.forecast.rate > 0) return (Math.floor(Math.max(0, limit.liveShown) * 100 + 1e-6) / 100).toFixed(2) + "%"
+    if (root.liveFigure && limit.moving) return (Math.floor(Math.max(0, limit.liveShown) * 100 + 1e-6) / 100).toFixed(2) + "%"
     return UsageLogic.formatPercent(limit.shown) + "%"
   }
 

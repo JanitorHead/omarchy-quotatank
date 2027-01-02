@@ -111,7 +111,7 @@ Column {
     id: invalidPricesButton
     visible: root.loadError !== ""
     text: "Remove invalid custom prices"
-    foreground: root.foreground
+    foreground: root.urgent
     fontFamily: root.fontFamily
     bordered: true
     focusable: true

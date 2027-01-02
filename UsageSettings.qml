@@ -18,6 +18,7 @@ Column {
   property color foreground: Commons.Color.foreground
   property color urgent: Commons.Color.urgent
   property color surface: Commons.Color.popups.background
+  readonly property color dim: UsageLogic.quiet(foreground, surface)
   // The bar this widget sits in is vertical: it has room for the icon only.
   property bool verticalBar: false
   property string fontFamily: Style.font.family
@@ -803,7 +804,7 @@ Column {
           PlainText {
             anchors.verticalCenter: parent.verticalCenter
             text: "Same computer:"
-            color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+            color: root.dim
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
@@ -1229,7 +1230,7 @@ Column {
                     width: Style.space(3)
                     height: width
                     radius: width / 2
-                    color: grip.hot ? root.foreground : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+                    color: grip.hot ? root.foreground : root.dim
                   }
                 }
               }
@@ -1267,7 +1268,7 @@ Column {
                 objectName: "status-" + providerRow.providerId
                 visible: text !== ""
                 text: rowSetup.pending ? root.pendingSetupText : providerRow.status ? providerRow.status.text : ""
-                color: !rowSetup.pending && providerRow.status && providerRow.status.tone === "error" ? root.urgent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+                color: !rowSetup.pending && providerRow.status && providerRow.status.tone === "error" ? root.urgent : root.dim
                 maximumLineCount: 2
                 elide: Text.ElideRight
               }
@@ -1281,14 +1282,13 @@ Column {
                 id: customizeToggle
                 objectName: "customize-" + providerRow.providerId
                 readonly property string changes: root.overrideSummary(providerRow.providerId)
-                property alias expanded: customizeToggle.checked
                 visible: providerRow.on
                 width: Math.min(implicitWidth, parent.width)
                 leftPadding: 0
                 text: "Customize" + (changes ? " · " + changes : "")
-                foreground: UsageLogic.quiet(root.foreground, root.surface)
+                foreground: root.dim
                 fontFamily: root.fontFamily
-                Accessible.name: "Customize " + providerRow.name
+                Accessible.name: "Customize " + providerRow.name + (changes ? " · " + changes : "")
                 onActiveFocusChanged: if (activeFocus) root.revealRequested(customizeToggle)
               }
             }
@@ -1429,7 +1429,9 @@ Column {
                     placeholder: "YYYY-MM-DD"
                     maximumLength: 10
                     source: UsageLogic.subscriptionEndOf(root.value("subscriptionEnds", "{}"), providerRow.providerId, accountGroup.accountId)
-                    visible: accountGroup.reportedEnd === "" && !providerRow.money
+                    // A prepaid balance has no end; a plan beside it does, and a date already saved can be cleared.
+                    visible: accountGroup.reportedEnd === "" && (!providerRow.money || source !== ""
+                      || UsageLogic.listOrEmpty(accountGroup.modelData && accountGroup.modelData.windows).some(function(row) { return row && row.unit !== "usd" }))
                     validate: function (text) { return (text === "" || UsageLogic.calendarDayNumber(text) !== null) ? "" : "Use a real date as YYYY-MM-DD" }
                     onApplied: function(text) {
                       root.set("subscriptionEnds", UsageLogic.setSubscriptionEnds(
@@ -2304,7 +2306,7 @@ Column {
   }
 
   component Hint: Label {
-    color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+    color: root.dim
     font.pixelSize: Style.font.caption
   }
 
@@ -2315,7 +2317,7 @@ Column {
     property var line: ({ tone: "off", text: "" })
     readonly property bool filled: line.tone === "ok" || line.tone === "error"
     readonly property color toneColor: line.tone === "error" ? root.urgent
-      : line.tone === "ok" ? Commons.Color.accent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+      : line.tone === "ok" ? Commons.Color.accent : root.dim
     visible: String(line.text || "") !== ""
     width: parent.width
     implicitHeight: statusText.implicitHeight
@@ -2339,7 +2341,7 @@ Column {
       x: statusDot.width + Style.spacing.sm
       width: parent.width - x
       text: statusLine.line.text
-      color: statusLine.line.tone === "error" ? root.urgent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+      color: statusLine.line.tone === "error" ? root.urgent : root.dim
     }
   }
 
@@ -2431,7 +2433,7 @@ Column {
       id: resultMark
       width: Style.space(10)
       text: result.line.tone === "ok" ? "✓" : result.line.tone === "error" ? "✕" : "›"
-      color: result.line.tone === "error" ? root.urgent : result.line.tone === "ok" ? Commons.Color.accent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+      color: result.line.tone === "error" ? root.urgent : result.line.tone === "ok" ? Commons.Color.accent : root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
       font.bold: true
@@ -2444,7 +2446,7 @@ Column {
       // Commands such as omp auth-gateway stay whole at a line break: word joiners hold their hyphens.
       text: String(result.line.text).replace(/(\w)-(?=\w)/g, "$1\u2060-\u2060")
       font.pixelSize: Style.font.caption
-      color: result.line.tone === "error" ? root.urgent : result.line.tone === "ok" ? root.foreground : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+      color: result.line.tone === "error" ? root.urgent : result.line.tone === "ok" ? root.foreground : root.dim
       Behavior on color { ColorAnimation { duration: root.microMs } }
     }
     SequentialAnimation {
@@ -2644,7 +2646,7 @@ Column {
       width: Style.space(20)
       horizontalAlignment: Text.AlignHCenter
       text: pageRow.icon
-      color: pageRow.activeFocus || pageHover.hovered ? Commons.Color.accent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+      color: pageRow.activeFocus || pageHover.hovered ? Commons.Color.accent : root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.iconLarge
     }
@@ -2669,7 +2671,7 @@ Column {
         width: parent.width
         visible: text !== ""
         text: pageRow.summary
-        color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+        color: root.dim
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         elide: Text.ElideRight
@@ -2681,7 +2683,7 @@ Column {
       anchors.rightMargin: Style.spacing.lg
       anchors.verticalCenter: parent.verticalCenter
       text: "›"
-      color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
+      color: root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.body
     }
@@ -3269,7 +3271,7 @@ Column {
         onActiveFocusChanged: if (activeFocus) root.revealRequested(checkButton)
       }
     }
-    Hint { visible: backup.status !== ""; text: backup.status; color: backup.failed ? root.urgent : UsageLogic.quiet(root.foreground, Commons.Color.popups.background) }
+    Hint { visible: backup.status !== ""; text: backup.status; color: backup.failed ? root.urgent : root.dim }
     // What to bring back, like Raycast's import checklist: preferences, keys and tokens, or both.
     SwitchRow {
       id: restorePreferences
@@ -3347,6 +3349,8 @@ Column {
     property bool confirming: false
     signal confirmed()
     spacing: Style.spacing.md
+    // The secret, or the whole source, can go while the question is open.
+    onLosesChanged: if (loses === "") confirming = false
 
     Ui.Button {
       id: removeButton

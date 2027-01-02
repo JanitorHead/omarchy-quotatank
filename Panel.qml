@@ -1035,6 +1035,7 @@ Ui.Panel {
   // second; a quick first reading never flashes them.
   property bool skeletonDue: false
   readonly property bool waitingForFirstReading: providers.length === 0 && backend.loading && backend.lastSuccessAt <= 0
+    && backend.fetchError === ""
   onWaitingForFirstReadingChanged: {
     skeletonDue = false
     if (waitingForFirstReading) skeletonTimer.restart()
@@ -2044,7 +2045,7 @@ Ui.Panel {
           PlainText {
             objectName: "limitsEmpty"
             visible: root.viewMode === "limits" && root.providers.length === 0 && backend.fetchError === ""
-              && (!backend.loading || root.skeletonDue)
+              && (!root.waitingForFirstReading || root.skeletonDue)
             width: parent.width
             topPadding: root.skeletonDue ? 0 : Style.spacing.huge
             text: backend.loading ? "Reading your limits…" : "No provider is signed in or turned on."
@@ -2056,7 +2057,7 @@ Ui.Panel {
           }
 
           Item {
-            visible: root.viewMode === "limits" && root.providers.length === 0 && backend.fetchError === "" && !backend.loading
+            visible: root.viewMode === "limits" && root.providers.length === 0 && backend.fetchError === "" && !root.waitingForFirstReading
             width: parent.width
             implicitHeight: chooseProviders.implicitHeight + Style.spacing.huge
 
@@ -2169,18 +2170,21 @@ Ui.Panel {
               readonly property var entry: root.accountOverview || !root.provider ? null : UsageLogic.localProvider(root.provider.id)
               readonly property var setup: UsageLogic.setupActionFor(entry, root.provider, backend.payload, backend.mainComputer)
               readonly property bool offered: setup.kind === "signin" || setup.kind === "install"
+              // Reading again can mend it: not a missing key or a setup problem.
+              readonly property bool retries: !!root.detail && root.detail.errorKind !== "config" && !UsageLogic.errorNeedsSignIn(root.detail.errorKind)
               objectName: "providerFailure"
               visible: !!root.detail && root.detail.status === "error"
               width: parent.width
               radius: root.usageCardRadius
               title: UsageLogic.errorTitle(root.detail)
               message: root.errorBody(root.detail, offered)
-              actionText: !offered ? "" : root.setupWatchId !== "" && entry && root.setupWatchId === entry.id ? "Waiting for the sign-in…" : setup.label
-              actionTooltip: setup.command
+              actionText: !offered ? (retries ? "Try again" : "") : root.setupWatchId !== "" && entry && root.setupWatchId === entry.id ? "Waiting for the sign-in…" : setup.label
+              actionTooltip: offered ? setup.command : ""
+              actionEnabled: offered || !backend.loading
               foreground: root.foreground
               urgent: root.urgent
               fontFamily: root.fontFamily
-              onActed: root.startSetup(entry, setup)
+              onActed: offered ? root.startSetup(entry, setup) : root.refreshNow()
             }
 
             PlainText {
@@ -2451,12 +2455,11 @@ Ui.Panel {
     readonly property var amount: UsageLogic.spendable(provider)
     readonly property var view: UsageLogic.moneyView(provider, root.moneyMode(provider, root.selectedQuotaMode))
     readonly property var share: view ? view.share : null
-    // The spending limit that holds the balance back has this same meter in its own card.
-    readonly property bool limitShowsIt: UsageLogic.listOrEmpty(provider ? provider.windows : []).some(function(row) {
-      return row && row.unit === "usd" && row.remainingAmount !== null && Math.abs(Number(row.remainingAmount) - amount) < 0.005
-    })
     readonly property string level: provider ? root.moneySeverityOf(provider) : "none"
-    readonly property bool stressed: level === "warning" || level === "critical"
+    readonly property bool stressed: !!provider && root.moneyIsLow(provider)
+    // The spending limit that holds the balance back has this same meter in its own card, unless a low balance turns
+    // this one to what is left.
+    readonly property bool limitShowsIt: !!view && view.limit !== null && !stressed
     readonly property bool hasBalance: !!credits && credits.remaining !== null && credits.remaining !== undefined
     readonly property var spend: credits && credits.spend ? credits.spend : ({})
     // The headline already carries the balance and how long it lasts, unless a limit runs out first.

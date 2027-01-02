@@ -191,7 +191,9 @@ ShellRoot {
       check(shown("removeProxy").confirming && JSON.parse(form.settings.sources).length === 1, "removing a proxy with a saved key asks first")
       shown("removeProxyCancel").clicked()
       check(!shown("removeProxy").confirming && JSON.parse(form.settings.sources).length === 1, "Cancel keeps it")
+      shown("removeProxyButton").clicked()
       form.settings = Object.assign({}, form.settings, { sources: JSON.stringify([proxy]) })
+      check(!shown("removeProxy").confirming, "the question closes when the key it names is gone")
       shown("removeProxyButton").clicked()
       check(JSON.parse(saved.sources).length === 0, "Remove proxy leaves no proxy source")
       formPhase = 10
@@ -309,8 +311,8 @@ ShellRoot {
         { id: "claude", status: "ok", accounts: [{ accountId: "main", origin: "omarchy" }, { accountId: "omp-0123456789ab", origin: "omp" }] },
         { id: "codex", status: "ok", origin: "omarchy" }])
       shown("providerList").forceLayout()
-      shown("customize-claude").expanded = true
-      shown("customize-codex").expanded = true
+      shown("customize-claude").checked = true
+      shown("customize-codex").checked = true
       check(shown("accountMode-claude").visible && !shown("accountMode-codex").visible, "the account mode is offered for a provider with several accounts")
       shown("accountMode-claude").changed("together")
       check(saved.accountModes === '{"claude":"together"}' && form.overrideSummary("claude") === "Together", "Accounts are used: Together")
@@ -362,7 +364,7 @@ ShellRoot {
       // An API key is the primary account: a date typed for a single key saves under primary.
       form.usagePayload = payload(ompFound, [{ id: "codex", status: "ok", origin: "key" }])
       shown("providerList").forceLayout()
-      shown("customize-codex").expanded = true
+      shown("customize-codex").checked = true
       edit("subscriptionEnd-codex-0Field", "2030-08-01", true)
       check(saved.subscriptionEnds === '{"codex":{"primary":"2030-08-01"}}', "Subscription ends: a single API key saves under primary: " + saved.subscriptionEnds)
       edit("subscriptionEnd-codex-0Field", "", true)
@@ -371,9 +373,22 @@ ShellRoot {
       form.usagePayload = payload(ompFound, [
         { id: "codex", status: "ok", origin: "omarchy", subscription: { source: "provider", ended: false, endsAt: 1909094400 } }])
       shown("providerList").forceLayout()
-      shown("customize-codex").expanded = true
+      shown("customize-codex").checked = true
       check(!shown("subscriptionEnd-codex-0").visible && text("subscriptionReported-codex-0") === "OpenAI Codex reports it ends 1 Jul 2030",
         "Codex's own end date replaces the manual field: " + text("subscriptionReported-codex-0"))
+      // A prepaid balance has no end to ask for, but a date saved before can be cleared, and a plan beside it has one.
+      var before = form.settings
+      function prepaidEnd(ends, windows) {
+        form.settings = Object.assign({}, before, { enabledProviders: ["mimo"], subscriptionEnds: ends })
+        form.usagePayload = payload(ompFound, [{ id: "mimo", status: "ok", origin: "key", windows: windows, credits: { remaining: 5 } }])
+        shown("providerList").forceLayout()
+        shown("customize-mimo").checked = true
+        return shown("subscriptionEnd-mimo-0").visible
+      }
+      check(!prepaidEnd("{}", []), "Subscription ends: not asked for a prepaid balance")
+      check(prepaidEnd('{"mimo":{"primary":"2030-08-01"}}', []), "Subscription ends: a saved date stays within reach")
+      check(prepaidEnd("{}", [{ id: "monthly", label: "Monthly", usedPercent: 10 }]), "Subscription ends: asked for a plan with limits")
+      form.settings = before
       formPhase = 7
     } else if (formPhase === 7) {
       form.page = "bar"

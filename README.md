@@ -276,7 +276,7 @@ Claude Code passes its 5-hour and weekly limits to its [status line](https://cod
 
 1. Open **Settings → Providers → Claude Code**. The card shows the setting to add, with **Copy**.
 2. Paste it into `~/.claude/settings.json`: as the whole file when there is none, in place of the `statusLine` when there is one, or else inside the file's outer braces. A status line you already had keeps running after the hook, with the same input and output.
-3. Use Claude Code. After its next response the card says `In Claude Code's status line · last report less than a minute ago`, and the limits show.
+3. Use Claude Code. After its next response the limits show, and the card says no more about it.
 
 Claude Code reports these limits only for a Claude subscription, and only while it runs: half an hour after the last report the reading shows as saved (`Claude Code idle`), and a limit whose reset time has passed reads as reset. Omarchy's Claude accounts share one `settings.json`, so one setting covers them all, and each account's sessions report its own limits. When omp reads the same account, omp's reading is shown instead, with its model limits and banked resets. On another computer, its card gives the setting for that computer, which runs the copy of the hook Quotatank keeps in `~/.cache/quotatank` there.
 

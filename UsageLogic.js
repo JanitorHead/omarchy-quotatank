@@ -802,7 +802,8 @@ function paceForWindow(row, nowSeconds) {
   return result
 }
 
-// Secondary text on `surface`: `text` drawn toward it, by half at most, and never under 4.5:1. Darkening the text
+// Secondary text on `surface`: `text` drawn toward it, by half at most, while it keeps 4.5:1; a text already fainter
+// than that stays as it is. Darkening the text
 // instead would make it stand out more than the main text on a light theme.
 function quiet(text, surface) {
   function channel(value) { return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4) }
@@ -819,7 +820,7 @@ function quiet(text, surface) {
   return text
 }
 
-// Compact countdown: "3d 4h", "2h 5m", "41m". Whole minutes that are left, as Panel.durationUntil counts them.
+// Compact countdown: "3d 4h", "2h 5m", "41m", "<1m". Whole minutes that are left, as Panel.durationUntil counts them.
 function formatDuration(seconds) {
   var value = finiteOrNull(seconds)
   if (value === null) return ""
@@ -829,7 +830,7 @@ function formatDuration(seconds) {
   var rest = minutes % 60
   if (days > 0) return days + "d " + hours + "h"
   if (hours > 0) return hours + "h " + rest + "m"
-  return rest + "m"
+  return rest === 0 && value > 0 ? "<1m" : rest + "m"
 }
 
 // The meter, tick, and pace figures show the side the user chose. Pace maths stay in usage.
@@ -1158,11 +1159,13 @@ function errorNeedsSignIn(kind) {
   return key === "expired" || key === "no_credentials"
 }
 
-// What a failure's message adds to its title, next to a button that signs in: nothing when it only says the
-// sign-in is missing or over, and never the command the button runs.
+// What a failure's message adds beside a button that signs in, whole sentences: not the one that says again what the
+// title does, nor the one that only names the command the button runs. A cause or another way to sign in stays.
 function failureReason(message) {
-  var reason = String(message || "").replace(/\s*Run `[^`]*`[^.]*\.(?=\s|$)/g, "").trim()
-  return /^(No [^.,]* sign-in was found|[^.,]* sign-in (has )?expired|[^.,]* is not signed in)\.$/i.test(reason) ? "" : reason
+  var said = /^(No [^,]+ sign-in was found|[^,]+ (sign-in|login) (has )?(expired|ended|not found)|[^,]+ is (not signed in|signed out)|Sign in again|Run `[^`]+`( in a terminal)?( to sign in)?( again)?(, then refresh)?)$/i
+  var sentences = String(message || "").trim().replace(/\.$/, "").split(/\.\s+/)
+    .filter(function(sentence) { return sentence !== "" && !said.test(sentence) })
+  return sentences.length ? sentences.join(". ") + "." : ""
 }
 
 function availableProviders(providers) {
@@ -1967,13 +1970,15 @@ function spendable(provider) {
 // allowance has spent ("$73.42 used" of a $75.00 balance, or of a key limit); under Remaining, what
 // can still be spent ("$1.58 left"). The allowance that binds is the one `spendable` came from.
 // `share` is the shown side as 0-100 of that allowance, null when its size is unknown.
-// Returns { amount, total, share, unit, currency, text } or null for providers without money;
+// Returns { amount, total, share, limit, unit, currency, text } or null for providers without money; `limit` is the
+// spending limit that binds, null when the balance does;
 // `text` is the amount already formatted in the balance's currency.
 function moneyView(provider, mode) {
   var left = spendable(provider)
   if (left === null) return null
   var credits = provider.credits
   var total = null
+  var limit = null
   var balance = Number(credits.remaining)
   if (credits.remaining !== null && credits.remaining !== undefined && Math.abs(balance - left) < 0.005
       && Number(credits.total) > 0) {
@@ -1984,6 +1989,7 @@ function moneyView(provider, mode) {
       var row = rows[i]
       if (row && row.unit === "usd" && Number(row.limitAmount) > 0 && Math.abs(Number(row.remainingAmount) - left) < 0.005) {
         total = Number(row.limitAmount)
+        limit = row
         break
       }
     }
@@ -1991,9 +1997,10 @@ function moneyView(provider, mode) {
   var used = total === null ? null : Math.max(0, total - left)
   var currency = moneyCurrency(provider)
   if (String(mode) === "Used" && used !== null)
-    return { amount: used, total: total, share: clamp(used / total * 100, 0, 100), unit: "used",
+    return { amount: used, total: total, share: clamp(used / total * 100, 0, 100), limit: limit, unit: "used",
              currency: currency, text: formatMoney(used, currency) }
-  return { amount: left, total: total, share: total === null ? null : clamp(left / total * 100, 0, 100), unit: "left",
+  return { amount: left, total: total, share: total === null ? null : clamp(left / total * 100, 0, 100), limit: limit,
+           unit: "left",
            currency: currency, text: formatMoney(left, currency) }
 }
 
@@ -2464,7 +2471,7 @@ function costModelNote(row) {
 }
 
 // Rows for the breakdown in one dimension, largest first for the metric (unpriced rows last, the
-// folded "Other" project always last), each with a unique key and its share of the largest row.
+// folded "Other" project always last), each with a unique key and its share of the total.
 function costBreakdownRows(payload, mode, metric) {
   var source = mode === "project" ? listOrEmpty(payload && payload.projects)
     : mode === "agent" ? listOrEmpty(payload && payload.agents) : listOrEmpty(payload && payload.models)
@@ -2965,7 +2972,7 @@ function computerTestResult(reply, host) {
   return result
 }
 
-// Settings → Sources → Other computers in the index: "None", "devbox", "devbox, buildbox · buildbox not answering".
+// Settings → Sources → Other computers in the index: "None", "devbox", "devbox, buildbox", "buildbox not answering".
 function computersSummary(settings, payload) {
   var entries = sourcesOf(settings, "computer").filter(function(entry) { return entry.on })
   if (entries.length === 0) return sourcesOf(settings, "computer").length ? "Off" : "None"
