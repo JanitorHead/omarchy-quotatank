@@ -7738,6 +7738,90 @@ class CliProxyClient:
             raise ProviderFailure("malformed", "The managed provider returned unreadable usage data.") from None
 
 
+CLIPROXY_CODEX_HEADER = "x-codex-"
+CLIPROXY_SEEN_SOURCE = "Last response through CLIProxyAPI"
+
+
+def cliproxy_observation(raw: Any, prefix: str) -> tuple[int, dict[str, Any]] | None:
+    """When the proxy saw a response and what its headers under `prefix` said of the limits, or None without both."""
+    signals = raw.get("signals") if isinstance(raw, dict) else None
+    observed_at = utc_timestamp(raw.get("observed_at")) if isinstance(signals, dict) else None
+    if observed_at is None:
+        return None
+    return observed_at, {name.lower().removeprefix(prefix): value for name, value in signals.items()
+                         if name.lower().startswith(prefix)}
+
+
+CODEX_WINDOW_HEADER = re.compile(r"(?:(?P<limit>.+)-)?(?P<role>primary|secondary)-used-percent")
+
+
+def cliproxy_codex_limit(observed_at: int, signals: dict[str, Any], limit: str) -> dict[str, Any]:
+    """One limit of a Codex response's headers, in the shape Codex's usage endpoint gives it."""
+    windows: dict[str, Any] = {}
+    for role in ("primary", "secondary"):
+        header = f"{limit}-{role}-" if limit else role + "-"
+        minutes, reset_in = number(signals.get(header + "window-minutes")), number(signals.get(header + "reset-after-seconds"))
+        reset = epoch_seconds(signals.get(header + "reset-at"))
+        if not any((number(signals.get(header + "used-percent")), minutes, reset, reset_in)):
+            continue  # A limit the plan does not have comes as zeros.
+        windows[role + "_window"] = {
+            "used_percent": signals.get(header + "used-percent"),
+            "limit_window_seconds": minutes * 60 if minutes is not None else None,
+            "reset_at": reset if reset is not None or reset_in is None else observed_at + reset_in}
+    return windows
+
+
+def codex_seen_limits(entry: dict[str, Any], latest: tuple[int, dict[str, Any]], since: float) -> dict[str, Any]:
+    """The limits in the headers of the account's `latest` response, and the model limits in the last response of each
+    model after `since`. The headers name no banked resets, so there is no count of them."""
+    models = entry.get("model_quotas")
+    rows = [latest, *(cliproxy_observation(raw, CLIPROXY_CODEX_HEADER)
+                      for raw in (models.values() if isinstance(models, dict) else ()))]
+    seen = sorted((row for row in rows if row and row[0] >= since), key=lambda row: row[0], reverse=True)
+    claims = entry.get("id_token") if isinstance(entry.get("id_token"), dict) else {}
+    observed_at, signals = latest
+    payload: dict[str, Any] = {"plan_type": signals.get("plan-type") or claims.get("plan_type"),
+                               "rate_limit": cliproxy_codex_limit(observed_at, signals, "")}
+    if "credits-balance" in signals:
+        payload["credits"] = {"balance": signals["credits-balance"], **{
+            key: str(signals.get("credits-" + key.replace("_", "-"))).lower() == "true" for key in ("has_credits", "unlimited")}}
+    extra: dict[str, Any] = {}
+    for observed_at, signals in seen:
+        for header in signals:
+            match = CODEX_WINDOW_HEADER.fullmatch(header)
+            limit = match.group("limit") if match else None
+            if not limit:
+                continue
+            name = str(signals.get(limit + "-limit-name") or limit.removeprefix("additional-").replace("-", " ").title())
+            # One limit has other header names over HTTP than over a websocket; only its own name is the same.
+            extra.setdefault(re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"),
+                             {"limit_name": name, "rate_limit": cliproxy_codex_limit(observed_at, signals, limit)})
+    payload["code_review_rate_limit"] = extra.pop("code-review", {}).get("rate_limit")
+    payload["additional_rate_limits"] = [extra[limit] for limit in sorted(extra)]
+    windows, credits, plan = parse_cliproxy_codex(payload)
+    raw_plan = str(payload["plan_type"] or "")
+    return {"windows": windows, "credits": credits, "planType": clean_message(raw_plan),
+            "plan": clean_message(plan or CODEX_PLAN_LABELS.get(raw_plan, raw_plan.replace("_", " ").title()))}
+
+
+def codex_seen_instead(entry: dict[str, Any], failed: dict[str, Any]) -> dict[str, Any]:
+    """A Codex account whose lookup failed, with the limits the proxy last saw in a response it passed on: a stale
+    reading from that time. `failed` itself when the proxy saw none within STALE_READING_SECONDS, or when the account
+    needs the user."""
+    now = time.time()
+    latest = cliproxy_observation(entry.get("quota"), CLIPROXY_CODEX_HEADER)
+    if latest is None or now - latest[0] > STALE_READING_SECONDS or failed.get("errorKind") not in STALE_READING_ERROR_KINDS | {"malformed"}:
+        return failed
+    limits = codex_seen_limits(entry, latest, now - STALE_READING_SECONDS)
+    if not limits["windows"]:
+        return failed
+    limits["windows"] = [dict(window, used=0.0, remaining=100.0, resetsAt=None)
+                         if window["resetsAt"] is not None and window["resetsAt"] <= now else window
+                         for window in limits["windows"]]
+    seen_at = datetime.fromtimestamp(min(latest[0], now), timezone.utc).isoformat()
+    return {**failed, **limits, "status": "ok", "stale": True, "source": CLIPROXY_SEEN_SOURCE, "fetchedAt": seen_at, "readAt": seen_at}
+
+
 # The names quota plugins give the usual limits -> row id, label and length. Others keep their own name.
 CLIPROXY_PLUGIN_WINDOWS = {
     **dict.fromkeys(("5h", "five_hour", "session"), ("session", "5-hour limit", FIVE_HOURS)),
@@ -7922,7 +8006,7 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
     except Exception:
         # Arbitrary proxy metadata/exception text must not expose credentials.
         result.update(status="error", errorKind="malformed", message="Could not read this CLIProxyAPI account's usage.")
-    return result
+    return codex_seen_instead(entry, result) if provider_id == "codex" and result["status"] == "error" else result
 
 
 def cliproxy_provider(entry: dict[str, Any]) -> str:
@@ -7984,17 +8068,19 @@ def collect_cliproxy(provider_ids: list[str], timeout: float, address: str, key_
         def account(entry: dict[str, Any]) -> dict[str, Any]:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return dict(cliproxy_account_record(provider_id, entry), status="error", errorKind="timeout",
+                late = dict(cliproxy_account_record(provider_id, entry), status="error", errorKind="timeout",
                             message="CLIProxyAPI account checks timed out.")
+                return codex_seen_instead(entry, late) if provider_id == "codex" else late
             return fetch_cliproxy_account(provider_id, entry, client, remaining)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             readings = list(pool.map(account, matching[:MAX_CLIPROXY_ACCOUNTS]))
-        successful = [reading for reading in readings if reading["status"] == "ok"]
+        successful = [reading for reading in readings if not unusable(reading)]
+        shown = successful or [reading for reading in readings if reading["status"] == "ok"]
         # A rotating pool still has capacity when one account is exhausted.
         # Select by the binding window, never sum unrelated percentages.
         active = [reading for reading in readings if reading["status"] != "disabled"]
-        best = dict(max(successful, key=lambda reading: 100 - used if (used := dynamic_window_used(reading)) is not None else -1) if successful else (active or readings)[0])
+        best = dict(max(shown, key=lambda reading: 100 - used if (used := dynamic_window_used(reading)) is not None else -1) if shown else (active or readings)[0])
         best["accounts"] = readings
         best["accountCount"] = len(matching)
         best["availableCount"] = len(successful)
@@ -8483,12 +8569,23 @@ def stale_reading(saved: dict[str, Any], failed: dict[str, Any], stamp: int) -> 
 
 def apply_stale_readings(good_readings: dict[str, dict[str, Any]], readings: dict[str, dict[str, Any]], stamp: int) -> None:
     """Replace each temporary failure in `readings` with its saved reading, in place. A provider that failed before
-    listing any account gets its saved accounts back, which are then added to `readings` as well."""
+    listing any account gets its saved accounts back, which are then added to `readings` as well. Limits a proxy saw
+    instead of a failed lookup give way to a newer saved reading of the same account."""
     restored: dict[str, dict[str, Any]] = {}
     for key, failed in readings.items():
         saved = good_readings.get(key, {})
-        replacement = stale_reading(saved, failed, stamp)
+        seen = failed.get("source") == CLIPROXY_SEEN_SOURCE
+        if seen:  # A provider's summary may have been another account's when it was saved.
+            saved = good_readings.get(f"{key}@{failed.get('accountId')}", saved)
+        replacement = stale_reading(saved, {**failed, "status": "error"} if seen else failed, stamp)
         if replacement is None:
+            continue
+        if seen:
+            if replacement.get("accountId") != failed.get("accountId") or saved["readAt"] <= (utc_timestamp(failed.get("readAt")) or 0):
+                continue
+            failed.pop("standIn", None)
+            failed.update({name: value for name, value in replacement.items()
+                           if name not in ("notice", "active", "accountCount", "availableCount", "liveIds")})
             continue
         accounts = failed.get("accounts")
         if accounts is None and saved.get("accountIds"):
@@ -9408,7 +9505,7 @@ def mark_computer(provider: dict[str, Any], computer: dict[str, Any]) -> dict[st
         reading["proxy" if proxy else "computer"] = {"id": computer["id"], "name": computer["host"]}
         if reading.get("message") == OMP_SIGN_IN_AGAIN:
             reading["message"] = OMP_SIGN_IN_AGAIN.replace("this computer", computer["host"])
-        if computer["status"] == "stale":
+        if computer["status"] == "stale" and reading.get("source") != CLIPROXY_SEEN_SOURCE:
             reading.update(stale=True, readAt=computer["readAt"])
         if proxy:
             continue
@@ -9508,7 +9605,8 @@ def merge_computer_provider(ours: dict[str, Any] | None, theirs: dict[str, Any])
         if unusable(match) and entry.get("status") == "ok" and not (entry.get("stale") and match.get("stale")):
             stand_in(match, entry)
             stood_in = True
-        elif "proxy" in entry and entry.get("status") == "error" and not unusable(match):
+        elif "proxy" in entry and not unusable(match) and (
+                entry.get("status") == "error" or entry.get("source") == CLIPROXY_SEEN_SOURCE):
             # Read fine elsewhere: the proxy's failure is a note, not the account's state.
             note = "CLIProxyAPI could not read it: " + str(entry.get("message") or "no answer.")
             match["notice"] = " ".join(part for part in (str(match.get("notice") or ""), note) if part)

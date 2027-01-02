@@ -408,6 +408,24 @@ class UsageComputerTests(unittest.TestCase):
         self.assertEqual((accounts[1]["proxy"]["id"], accounts[1]["active"]), ("p-00000001", False))
         self.assertEqual(payload["proxies"][0]["status"], "ok")
 
+    def test_a_failed_reading_here_shows_the_newer_of_its_saved_one_and_the_limits_the_proxy_saw(self):
+        self.payload({"codex": reading("codex", "me@example.com", 30)}, {}, ids=("codex",))
+        failed = dict(reading("codex", "me@example.com"), status="error", errorKind="network", message="Offline.", windows=[])
+        for seen_at, used, stood_in in (("2020-01-01T00:00:00+00:00", 30, False), ("2099-01-01T00:00:00+00:00", 70, True)):
+            with self.subTest(seen_at=seen_at):
+                seen = dict(reading("codex", "me@example.com", 70), source=usage.CLIPROXY_SEEN_SOURCE, stale=True,
+                            readAt=seen_at, fetchedAt=seen_at, errorKind="rate_limited")
+                codex = self.payload({"codex": failed}, {}, ids=("codex",), proxy=self.proxied(seen))["providers"][0]
+                self.assertEqual((codex["windows"][0]["used"], "standIn" in codex, codex["stale"], codex["notice"]),
+                                 (used, stood_in, True, "Offline."))
+
+    def test_limits_a_proxy_saw_keep_their_time_when_the_proxy_stops_answering(self):
+        seen_at = "2030-01-15T11:00:00+00:00"
+        seen = dict(reading("codex", "me@example.com", 70), source=usage.CLIPROXY_SEEN_SOURCE, stale=True, readAt=seen_at)
+        for row, read_at in ((seen, seen_at), (reading("codex", "me@example.com", 20), "2030-01-15T12:00:00Z")):
+            marked = usage.mark_computer(row, {"id": "p-00000001", "host": "CLIProxyAPI", "status": "stale", "readAt": "2030-01-15T12:00:00Z"})
+            self.assertEqual((marked["stale"], marked["readAt"]), (True, read_at))
+
     def test_a_proxy_failure_for_an_account_read_fine_elsewhere_is_a_note(self):
         failed = dict(reading("claude", "me@example.com"), status="error", errorKind="http", message="CLIProxyAPI refused it.")
         payload = self.payload({}, {"devbox": answer(reading("claude", "me@example.com", 12))}, ids=("claude",),
@@ -415,6 +433,13 @@ class UsageComputerTests(unittest.TestCase):
         claude = payload["providers"][0]
         self.assertEqual((claude["status"], claude["computer"]["name"]), ("ok", "devbox"))
         self.assertEqual(claude["notice"], "CLIProxyAPI could not read it: CLIProxyAPI refused it.")
+
+    def test_a_failed_lookup_is_a_note_even_when_the_proxy_saw_limits(self):
+        seen = dict(reading("codex", "me@example.com", 70), stale=True, source=usage.CLIPROXY_SEEN_SOURCE, errorKind="http",
+                    message="Codex is unavailable.", readAt="2030-01-15T11:00:00+00:00")
+        codex = self.payload({}, {"devbox": answer(reading("codex", "me@example.com", 12))}, ids=("codex",),
+                             proxy=self.proxied(seen))["providers"][0]
+        self.assertEqual((codex["windows"][0]["used"], codex["notice"]), (12, "CLIProxyAPI could not read it: Codex is unavailable."))
 
     def test_one_account_read_on_two_computers_is_shown_once_from_this_computer(self):
         payload = self.payload({"claude": reading("claude", "me@example.com", 20, "Max")},

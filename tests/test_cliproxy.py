@@ -62,7 +62,8 @@ class CliProxyTests(unittest.TestCase):
         for provider_id in usage.CLIPROXY_QUOTA_PROVIDERS:
             with self.subTest(provider=provider_id):
                 client = mock.Mock()
-                entry = {"provider": provider_id, "auth_index": "a", "chatgpt_account_id": "account", "requires_sign_in": True}
+                entry = {"provider": provider_id, "auth_index": "a", "chatgpt_account_id": "account", "requires_sign_in": True,
+                         "quota": {"observed_at": "2030-03-17T17:00:00Z", "signals": self.codex_signals()}}
                 row = usage.fetch_cliproxy_account(provider_id, entry, client, 2)
                 self.assertEqual((row["status"], row["errorKind"], row["windows"]), ("error", "expired", []))
                 self.assertEqual(client.mock_calls, [])
@@ -110,7 +111,8 @@ class CliProxyTests(unittest.TestCase):
                 client = mock.Mock()
                 client.usage.return_value = answer
                 entry = {"provider": provider, "auth_index": "a", "chatgpt_account_id": "account", "project_id": "project",
-                         "supports_quota": True, "quota_plugin_id": "p"}
+                         "supports_quota": True, "quota_plugin_id": "p",
+                         "quota": {"observed_at": "2030-03-17T17:00:00Z", "signals": self.codex_signals()}}
                 row = usage.fetch_cliproxy_account(provider, entry, client, 2)
                 client.request.assert_not_called()
                 client.usage.assert_called_once()
@@ -211,6 +213,132 @@ class CliProxyTests(unittest.TestCase):
         with self.assertRaises(usage.ProviderFailure):
             usage.parse_cliproxy_codex([])
 
+    def read_codex(self, quota, models=None, now=1900000000, failure=None):
+        """A Codex account whose lookup fails, with what the proxy saw of it."""
+        client = mock.Mock()
+        client.usage.side_effect = failure or usage.ProviderFailure("rate_limited", "Too many requests.", 429)
+        entry = {"provider": "codex", "auth_index": "a", "chatgpt_account_id": "account", "email": "me@example.invalid",
+                 "id_token": {"plan_type": "pro"}, "quota": quota, "model_quotas": models or {}}
+        with mock.patch.object(usage.time, "time", return_value=now):
+            row = usage.fetch_cliproxy_account("codex", entry, client, 2)
+        client.usage.assert_called_once()
+        return row
+
+    def codex_signals(self, **extra):
+        return {"X-Codex-Plan-Type": "plus", "X-Codex-Primary-Used-Percent": "42", "X-Codex-Primary-Window-Minutes": "300",
+                "X-Codex-Primary-Reset-At": "1900010000", "X-Codex-Secondary-Used-Percent": "39",
+                "X-Codex-Secondary-Window-Minutes": "10080", "X-Codex-Secondary-Reset-After-Seconds": "1000",
+                "X-Codex-Primary-Over-Secondary-Limit-Percent": "0", "X-Codex-Credits-Has-Credits": "False",
+                "X-Codex-Credits-Unlimited": "False", "X-Codex-Credits-Balance": "0E-10", **extra}
+
+    def test_a_failed_codex_lookup_shows_the_limits_the_proxy_last_saw(self):
+        seen = "2030-03-17T17:45:00.378624497Z"
+        row = self.read_codex({"observed_at": seen, "signals": self.codex_signals()}, {
+            "gpt-a": {"observed_at": "2030-03-17T17:00:00Z", "signals": {
+                "X-Codex-Bengalfox-Limit-Name": "Spark", "X-Codex-Bengalfox-Primary-Used-Percent": "7",
+                "X-Codex-Bengalfox-Primary-Window-Minutes": "300", "X-Codex-Bengalfox-Primary-Reset-At": "1900010000"}},
+            "gpt-b": {"observed_at": "2030-03-16T17:00:00Z", "signals": {
+                "X-Codex-Bengalfox-Limit-Name": "Spark", "X-Codex-Bengalfox-Primary-Used-Percent": "99"}}})
+        windows = {window["label"]: window for window in row["windows"]}
+        self.assertEqual({label: window["used"] for label, window in windows.items()},
+                         {"5-hour limit": 42, "Weekly limit": 39, "Spark · 5-hour limit": 7})
+        self.assertEqual(windows["5-hour limit"]["id"], "codex-primary")
+        self.assertEqual(windows["Weekly limit"]["resetsAt"], 1899999900 + 1000, "counted from when the proxy saw it")
+        self.assertEqual((row["status"], row["plan"], row["planType"]), ("ok", "ChatGPT Plus", "plus"))
+        self.assertIs(row["credits"]["unlimited"], False)
+        self.assertEqual(row["credits"]["remaining"], 0)
+        self.assertIsNone(row["credits"]["resetCreditsAvailable"], "the headers name no banked resets")
+        self.assertEqual((row["stale"], row["errorKind"], row["message"], row["httpStatus"], row["source"]),
+                         (True, "rate_limited", "Too many requests.", 429, usage.CLIPROXY_SEEN_SOURCE))
+
+    def test_a_codex_model_limit_seen_over_http_and_websocket_is_one_limit(self):
+        def seen(at, part, used):
+            return {"observed_at": at, "signals": {f"X-Codex-{part}-Limit-Name": "GPT Spark", f"X-Codex-{part}-Primary-Used-Percent": used,
+                                                   f"X-Codex-{part}-Primary-Window-Minutes": "300"}}
+        row = self.read_codex({"observed_at": "2030-03-17T17:45:00Z", "signals": self.codex_signals()},
+                              {"a": seen("2030-03-17T17:00:00Z", "Bengalfox", "90"), "b": seen("2030-03-17T17:30:00Z", "Additional-Gpt-Spark", "7"),
+                               "old": {"observed_at": "2030-03-10T17:00:00Z", "signals": {"X-Codex-Old-Primary-Used-Percent": "5"}}})
+        self.assertEqual([(window["label"], window["used"]) for window in row["windows"] if not window["id"].startswith("codex-")],
+                         [("GPT Spark · 5-hour limit", 7)], "the newest, and none from before the last day")
+
+    def test_a_codex_limit_sent_as_zeros_is_no_limit(self):
+        zeros = {f"X-Codex-Secondary-{name}": "0" for name in ("Used-Percent", "Window-Minutes", "Reset-After-Seconds")}
+        row = self.read_codex({"observed_at": "2030-03-17T17:45:00Z", "signals": self.codex_signals(**zeros)})
+        self.assertEqual([window["id"] for window in row["windows"]], ["codex-primary"])
+
+    def test_codex_limits_the_proxy_saw_over_a_day_ago_do_not_hide_the_failure(self):
+        row = self.read_codex({"observed_at": "2030-03-16T17:00:00Z", "signals": self.codex_signals()})
+        self.assertEqual((row["status"], row["errorKind"], row["windows"]), ("error", "rate_limited", []))
+
+    def test_codex_limits_the_proxy_saw_before_a_reset_read_unused(self):
+        row = self.read_codex({"observed_at": "2030-03-17T10:00:00Z",
+                               "signals": self.codex_signals(**{"X-Codex-Primary-Reset-At": "1899999999"})})
+        self.assertEqual((row["fetchedAt"], row["readAt"]), ("2030-03-17T10:00:00+00:00",) * 2)
+        self.assertEqual([(window["used"], window["remaining"], window["resetsAt"]) for window in row["windows"]
+                          if window["id"] == "codex-primary"], [(0, 100, None)])
+
+    def test_a_failed_codex_lookup_stays_an_error_without_limits_the_proxy_saw(self):
+        for quota in (None, "odd", {"signals": {}}, {"observed_at": "soon", "signals": self.codex_signals()},
+                      {"observed_at": "2030-03-17T17:00:00Z", "signals": {"X-Codex-Plan-Type": "plus"}}):
+            with self.subTest(quota=quota):
+                row = self.read_codex(quota)
+                self.assertEqual((row["status"], row["errorKind"], row["windows"]), ("error", "rate_limited", []))
+
+    def test_an_expired_codex_sign_in_is_not_hidden_by_limits_the_proxy_saw(self):
+        quota = {"observed_at": "2030-03-17T17:00:00Z", "signals": self.codex_signals()}
+        for kind, status in (("expired", "error"), ("config", "error"), ("http", "ok"), ("malformed", "ok"), ("network", "ok")):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.read_codex(quota, failure=usage.ProviderFailure(kind, "No."))["status"], status)
+
+    def test_a_codex_account_past_the_deadline_shows_the_limits_the_proxy_saw(self):
+        entry = {"provider": "codex", "auth_index": "a", "quota": {"observed_at": "2030-03-17T17:00:00Z", "signals": self.codex_signals()}}
+        with mock.patch.object(usage, "read_cliproxy_key", return_value="key"), \
+                mock.patch.object(usage.CliProxyClient, "auth_files", return_value=[entry]), \
+                mock.patch.object(usage.time, "monotonic", side_effect=[0, 2]):
+            row = usage.collect_cliproxy(["codex"], 1, "https://proxy.test", Path("key"))[0][0]
+        self.assertEqual((row["status"], row["stale"], row["errorKind"]), ("ok", True, "timeout"))
+
+    def test_an_account_read_by_lookup_leads_one_that_shows_what_the_proxy_saw(self):
+        quota = {"observed_at": "2030-03-17T17:00:00Z", "signals": self.codex_signals(**{"X-Codex-Primary-Used-Percent": "1",
+                                                                                         "X-Codex-Secondary-Used-Percent": "1"})}
+        entries = [{"provider": "codex", "auth_index": index, "chatgpt_account_id": "account", "quota": quota} for index in ("a", "b")]
+        failure = usage.ProviderFailure("http", "No.", 500)
+        for fails, leads, available in (("a", "b", 1), ("ab", "a", 0)):
+            def lookup(_client, entry, *_args, **_options):
+                if entry["auth_index"] in fails:
+                    raise failure
+                return fixture("cliproxy-codex-usage.json")
+            with self.subTest(fails=fails), mock.patch.object(usage, "read_cliproxy_key", return_value="key"), \
+                    mock.patch.object(usage.CliProxyClient, "auth_files", return_value=entries), \
+                    mock.patch.object(usage.CliProxyClient, "usage", lookup):
+                row = usage.collect_cliproxy(["codex"], 5, "https://proxy.test", Path("key"))[0][0]
+                lead = usage.cliproxy_account_record("codex", {"auth_index": leads})["accountId"]
+                self.assertEqual((row["accountId"], row["availableCount"], row["accountCount"]), (lead, available, 2))
+
+    def test_the_newer_of_the_saved_reading_and_the_limits_the_proxy_saw_is_shown(self):
+        now = 1900000000
+        entry = {"provider": "codex", "auth_index": "a", "chatgpt_account_id": "account", "email": "me@example.invalid"}
+        client = mock.Mock()
+        payload = fixture("cliproxy-codex-usage.json")
+        payload["rate_limit"]["primary_window"]["reset_at"] = now + 3600
+        client.usage.return_value = payload
+        good = usage.fetch_cliproxy_account("codex", entry, client, 2)
+        signals = self.codex_signals(**{"X-Codex-Primary-Used-Percent": "77"})
+        for seen, minutes, used, resets in (("2030-03-17T17:30:00Z", 5, 42, 2), ("2030-03-17T17:45:30Z", 5, 77, None)):
+            with self.subTest(seen=seen), tempfile.TemporaryDirectory() as temporary:
+                failed = self.read_codex({"observed_at": seen, "signals": signals}, now=now)
+                failed["accountId"] = good["accountId"]
+                saved, shown = ([dict(row, accounts=[dict(row)])] for row in (good, failed))
+                usage.update_and_attach_history(saved, Path(temporary), now - minutes * 60)
+                usage.update_and_attach_history(shown, Path(temporary), now)
+                def session(row):
+                    return next(window["used"] for window in row["windows"] if window["id"] == "codex-primary")
+                for row in (shown[0], shown[0]["accounts"][0]):
+                    self.assertEqual((session(row), row["credits"]["resetCreditsAvailable"], row["stale"], row["errorKind"]),
+                                     (used, resets, True, "rate_limited"))
+                kept = json.loads((Path(temporary) / "readings.json").read_text())["readings"]
+                self.assertEqual(session(kept["codex"]["reading"]), 42, "the fallback is not saved as a good reading")
+
     def test_codex_banked_resets_are_per_account_and_work_without_paid_credits(self):
         client = mock.Mock()
         for count in (0, 1, 3):
@@ -272,6 +400,22 @@ class CliProxyTests(unittest.TestCase):
                     client.usage({"auth_index": "index"}, "https://usage.test", {}, 1)
                 self.assertEqual(raised.exception.kind, kind)
                 self.assertNotIn("secret", raised.exception.message)
+
+    def test_a_summary_follows_its_accounts_saved_reading_when_another_account_led_before(self):
+        now = int(usage.time.time())
+        def account(name, used, **extra):
+            return dict(usage.base_provider("codex"), accountId=name, windows=[usage.make_window("codex-primary", "Weekly limit", used, None, 1)], **extra)
+        def seen(name, used):
+            at = usage.datetime.fromtimestamp(now - 7200, usage.timezone.utc).isoformat()
+            return account(name, used, stale=True, readAt=at, source=usage.CLIPROXY_SEEN_SOURCE, errorKind="rate_limited", message="No.")
+        with tempfile.TemporaryDirectory() as temporary:
+            rows = [account("a", 10), account("b", 80)]
+            usage.update_and_attach_history([dict(rows[0], accounts=rows)], Path(temporary), now - 300)
+            rows = [seen("a", 50), seen("b", 20)]
+            summary = dict(rows[1], accounts=rows, accountCount=2, availableCount=0)
+            usage.update_and_attach_history([summary], Path(temporary), now)
+        self.assertEqual([row["windows"][0]["used"] for row in (summary, *summary["accounts"])], [80, 10, 80])
+        self.assertEqual((summary["accountId"], summary["accountCount"], summary["availableCount"]), ("b", 2, 0))
 
     def test_account_errors_do_not_suggest_local_login(self):
         client = mock.Mock()

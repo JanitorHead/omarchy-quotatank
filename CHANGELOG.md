@@ -9,6 +9,7 @@ All notable changes to this project will be documented here. The format follows
 ### Changed
 
 - **Providers with a CLIProxyAPI quota plugin are read from the proxy,** OpenCode Go for example, when Quotatank knows the provider. Claude accounts on a proxy are still not read.
+- **A Codex account on CLIProxyAPI whose lookup fails shows the limits the proxy last saw,** with the reason and their time, unless Quotatank has a newer reading.
 
 ### Fixed
 

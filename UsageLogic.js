@@ -4944,7 +4944,7 @@ function requestContradictsReading(providers, event) {
 
 // `idle`: a Claude Code status line reading whose last session is a while ago (scripts/usage-fetch.py fetch_claude).
 var STALE_REASON_TEXT = { rate_limited: "rate limited", timeout: "timed out", network: "offline", http: "unavailable",
-  idle: "Claude Code idle" }
+  malformed: "bad data", idle: "Claude Code idle" }
 
 // Why this computer shows a saved reading; "" for another computer's stale reading, which carries no errorKind.
 // An HTTP 408 is the server timing out, so it reads as one rather than as the service being unavailable.

@@ -149,7 +149,7 @@ install -d -m 700 "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/quotatank"
  printf '%s\n' "$proxy_key" > "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/quotatank/cliproxy.key")
 ```
 
-The collector lists the managed accounts and asks CLIProxyAPI to make read-only upstream quota calls using `$TOKEN$` substitution; provider tokens stay on the server. Antigravity needs the account's project ID. Paused accounts stay visible without being queried. A proxy that stops answering keeps showing its last accounts, marked stale, and the proxy section says what went wrong; when the proxy cannot read an account another source read fine, that account only gets a note.
+The collector lists the managed accounts and asks CLIProxyAPI to make read-only upstream quota calls using `$TOKEN$` substitution; provider tokens stay on the server. Antigravity needs the account's project ID. When Codex's call fails, the account shows the limits OpenAI named in the last response the proxy passed on for it in the past 24 hours, marked with the failure and their time, unless Quotatank has a newer reading. Paused accounts stay visible without being queried. A proxy that stops answering keeps showing its last accounts, marked stale, and the proxy section says what went wrong; when the proxy cannot read an account another source read fine, that account only gets a note.
 
 Each proxy account is its own row in Limits, with its label, plan, limits and resets; percentages are never added across accounts. Codex shows the overall weekly limit first, with **Codex Pro · 20×** and **Codex Pro · 5×** taken from the reported plan tier, and a badge with its banked manual resets, including zero. At most 32 accounts per provider are checked, four at a time, with a shared deadline.
 

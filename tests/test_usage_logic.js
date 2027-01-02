@@ -2510,6 +2510,8 @@ console.log("1.9 Leftover at the reset: passed");
     "Unavailable · last reading T+-120");
   assert.equal(context.staleReadingText({ stale: true, errorKind: "http", httpStatus: 408, readAt: readAtIso }, offsetClock),
     "Timed out · last reading T+-120");
+  assert.equal(context.staleReadingText({ stale: true, errorKind: "malformed", readAt: readAtIso }, offsetClock),
+    "Bad data · last reading T+-120");
   assert.equal(context.staleReadingText({ stale: true, readAt: readAtIso }, offsetClock), "",
     "another computer's stale reading has no local failure to name");
   assert.equal(context.barAgoText(30), "less than a minute");
