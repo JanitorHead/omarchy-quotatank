@@ -231,6 +231,7 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
   assert.match(elsewhere.hint, /~\/\.claude\/settings\.json on devbox, inside/);
   assert.deepEqual(words(member(elsewhere.setting).command)[0], process.env.HOME + "/.cache/quotatank/claude-statusline.py");
   assert.equal(context.staleReasonText({ errorKind: "idle" }), "Claude Code idle");
+  assert.equal(context.staleReasonText({ errorKind: "proxy_idle" }), "proxy idle");
 }
 
 // The reset badge: usable-now resets on any row; dimmed while the limit they clear is not at the warning threshold.

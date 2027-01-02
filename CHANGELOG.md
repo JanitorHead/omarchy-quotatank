@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- **Claude accounts on CLIProxyAPI show the limits the proxy already saw.** They are the ones Anthropic named in the last responses the proxy passed on for the account. Nothing is sent to Anthropic for them. Half an hour after the last response the reading shows as saved (`proxy idle`).
+
 ## 3.6.0
 
 Accounts on a CLIProxyAPI 8.2 server are read again, more of its providers too, and Kiro works with an AWS Builder ID.

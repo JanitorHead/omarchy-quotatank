@@ -426,6 +426,78 @@ class UsageComputerTests(unittest.TestCase):
             marked = usage.mark_computer(row, {"id": "p-00000001", "host": "CLIProxyAPI", "status": "stale", "readAt": "2030-01-15T12:00:00Z"})
             self.assertEqual((marked["stale"], marked["readAt"]), (True, read_at))
 
+    def claude_seen(self, used, seen_at, **extra):
+        return dict(reading("claude", "me@example.com", used), source=usage.CLAUDE_PROXY_SOURCE, fetchedAt=seen_at, **extra)
+
+    def test_an_idle_claude_code_gives_way_only_to_limits_the_proxy_saw_later(self):
+        saved = reading("claude", "me@example.com", 80, stale=True, readAt="2030-01-15T12:00:00Z", errorKind="idle")
+        idle = {"stale": True, "errorKind": "proxy_idle"}
+        unused = dict(self.claude_seen(0, "2030-01-15T13:00:00Z"), windows=[], notice="No request yet.")
+        for theirs, used in ((self.claude_seen(20, "2030-01-15T11:00:00Z", readAt="2030-01-15T11:00:00Z", **idle), 80),
+                             (self.claude_seen(90, "2030-01-15T13:00:00Z", readAt="2030-01-15T13:00:00Z", **idle), 90),
+                             (self.claude_seen(95, "2030-01-15T13:30:00Z"), 95), (unused, 80)):
+            with self.subTest(used=used, seen=theirs["fetchedAt"]):
+                claude = self.payload({"claude": saved}, {}, ids=("claude",), proxy=self.proxied(theirs))["providers"][0]
+                self.assertEqual((claude["windows"][0]["used"], "standIn" in claude, bool(claude.get("stale")), claude["notice"]),
+                                 (used, used != 80, used != 95, ""))
+
+    def test_the_newer_of_the_status_line_and_the_proxy_is_shown_while_both_are_fresh(self):
+        line = reading("claude", "me@example.com", 40, "Claude Pro", fetchedAt="2030-01-15T12:00:00Z")
+        for source, seen_at, used in ((usage.CLAUDE_STATUS_SOURCE, "2030-01-15T12:20:00Z", 95), (usage.CLAUDE_STATUS_SOURCE, "2030-01-15T11:50:00Z", 40),
+                                      (usage.CLAUDE_PROXY_SOURCE, "2030-01-15T12:20:00Z", 95), (usage.OMP_SOURCE, "2030-01-15T12:20:00Z", 40)):
+            with self.subTest(source=source, seen_at=seen_at):
+                claude = self.payload({"claude": dict(line, source=source)}, {}, ids=("claude",),
+                                      proxy=self.proxied(self.claude_seen(95, seen_at)))["providers"][0]
+                self.assertEqual((claude["windows"][0]["used"], claude["plan"]), (used, "Claude Pro"), "a proxy without a plan leaves the plan")
+                self.assertEqual(self.healthy, {"claude": {"me@example.com"}} if source == usage.OMP_SOURCE else {})
+
+    def test_a_status_line_reading_keeps_the_fable_limit_the_proxy_saw(self):
+        fable = dict(usage.make_window("fable-weekly", "Fable weekly", 95, None, usage.SEVEN_DAYS), seenAt=usage.utc_timestamp("2030-01-15T11:50:00Z"))
+        theirs = self.claude_seen(20, "2030-01-15T11:50:00Z")
+        theirs["windows"].append(fable)
+        other = reading("claude", "work@example.com", 5)
+        for source, read_at, used in ((usage.CLAUDE_STATUS_SOURCE, "2030-01-15T12:00:00Z", [40, 95]), (usage.CLAUDE_STATUS_SOURCE, "2030-01-17T12:00:00Z", [40]),
+                                      (usage.OMP_SOURCE, "2030-01-15T12:00:00Z", [40])):
+            with self.subTest(source=source, read_at=read_at):
+                line = dict(reading("claude", "me@example.com", 40, fetchedAt=read_at), source=source)
+                claude = self.payload({"claude": line}, {}, ids=("claude",), proxy=self.proxied(theirs, other))["providers"][0]
+                self.assertEqual([[window["used"] for window in row["windows"]] for row in (claude, claude["accounts"][0])], [used, used])
+                self.assertNotIn("standIn", claude["accounts"][0])
+        line = dict(line, source=usage.CLAUDE_STATUS_SOURCE)
+        ours = dict(copy.deepcopy(line), accounts=[dict(copy.deepcopy(line), accountId="main", active=True)])
+        merged = usage.merge_computer_provider(ours, dict(copy.deepcopy(theirs), proxy={"id": "p-00000001", "name": "CLIProxyAPI"}))
+        self.assertEqual([len(row["windows"]) for row in (merged, merged["accounts"][0])], [2, 2], "the summary follows its account")
+
+    def test_a_reset_that_passes_while_the_proxy_is_silent_reads_unused(self):
+        seen = self.claude_seen(95, "2020-01-15T11:50:00Z")
+        seen["windows"][0]["resetsAt"] = 1579100400
+        marked = usage.mark_computer(seen, {"id": "p-00000001", "host": "CLIProxyAPI", "status": "stale", "readAt": "2020-01-15T12:00:00Z"})
+        self.assertEqual([(window["used"], window["resetsAt"]) for window in marked["windows"]], [(0, None)])
+
+    def test_a_claude_code_without_limits_shows_the_ones_the_proxy_saw(self):
+        silent = dict(reading("claude", "me@example.com"), windows=[], notice="Claude Code reported no usage limits for this account.")
+        claude = self.payload({"claude": silent}, {}, ids=("claude",),
+                              proxy=self.proxied(self.claude_seen(40, "2030-01-15T13:00:00Z")))["providers"][0]
+        self.assertEqual(self.healthy, {}, "the proxy is asked about it")
+        self.assertEqual((claude["windows"][0]["used"], claude["standIn"]["name"], claude["notice"]), (40, "CLIProxyAPI", ""))
+
+    def test_a_missing_status_line_is_not_hidden_by_an_unused_proxy_account(self):
+        missing = dict(reading("claude", "me@example.com"), status="error", errorKind="statusline", message="Add it.", windows=[])
+        unused = dict(self.claude_seen(0, "2030-01-15T13:00:00Z"), windows=[])
+        for theirs, status in ((unused, "error"), (self.claude_seen(40, "2030-01-15T13:00:00Z"), "ok")):
+            claude = self.payload({"claude": missing}, {}, ids=("claude",), proxy=self.proxied(theirs))["providers"][0]
+            self.assertEqual((claude["status"], claude["notice"]), (status, ""), "nothing to set up once the limits are there")
+
+    def test_limits_a_proxy_saw_of_claude_are_no_failure_to_note(self):
+        claude = self.payload({}, {"devbox": answer(reading("claude", "me@example.com", 12))}, ids=("claude",),
+                              proxy=self.proxied(self.claude_seen(40, "2030-01-15T13:00:00Z")))["providers"][0]
+        self.assertEqual((claude["windows"][0]["used"], claude["notice"]), (12, ""))
+
+    def test_claude_limits_a_proxy_saw_go_stale_at_their_own_time(self):
+        marked = usage.mark_computer(self.claude_seen(40, "2030-01-15T11:50:00Z"), {
+            "id": "p-00000001", "host": "CLIProxyAPI", "status": "stale", "readAt": "2030-01-15T12:00:00Z"})
+        self.assertEqual((marked["stale"], marked["readAt"]), (True, "2030-01-15T11:50:00Z"))
+
     def test_a_proxy_failure_for_an_account_read_fine_elsewhere_is_a_note(self):
         failed = dict(reading("claude", "me@example.com"), status="error", errorKind="http", message="CLIProxyAPI refused it.")
         payload = self.payload({}, {"devbox": answer(reading("claude", "me@example.com", 12))}, ids=("claude",),
