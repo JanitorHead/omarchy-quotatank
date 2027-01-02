@@ -5,6 +5,7 @@ import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "UsageLogic.js" as UsageLogic
 
 Controls.ComboBox {
   id: root
@@ -51,7 +52,7 @@ Controls.ComboBox {
   contentItem: PlainText {
     id: selectedLabel
     text: root.valueIndex >= 0 ? String(root.options[root.valueIndex].label) : root.placeholder
-    color: root.showingPlaceholder ? Qt.darker(root.foreground, 1.5) : root.foreground
+    color: root.showingPlaceholder ? UsageLogic.quiet(root.foreground, Commons.Color.popups.background) : root.foreground
     font.family: root.fontFamily
     font.pixelSize: Style.font.bodySmall
     verticalAlignment: Text.AlignVCenter

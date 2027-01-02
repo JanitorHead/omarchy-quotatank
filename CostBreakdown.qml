@@ -29,7 +29,7 @@ Column {
   property string fontFamily: Style.font.family
   readonly property int collapsedRows: 5
 
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   readonly property int rowMs: motion ? motion.duration(motion.row) : 0
   readonly property var allRows: UsageLogic.costBreakdownRows(payload, mode, metric)
   readonly property var shownRows: expanded ? allRows : allRows.slice(0, collapsedRows)

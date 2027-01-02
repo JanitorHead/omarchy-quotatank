@@ -10,7 +10,7 @@ import "UsageLogic.js" as UsageLogic
 
 // Provider overview in Limits: one tile per provider with its logo, name, most pressing
 // figure, and a mini meter. Every provider's state is visible at once; a click selects it.
-// Options: { value, label, name, iconUrl, mark, figure, unit, fill, alert, failed, dots }.
+// Options: { value, label, name, iconUrl, mark, figure, unit, fill, metered, alert, failed, dots }.
 // `dots` ({dots: [{state, counted}], extra}, from UsageLogic.accountState) marks a provider with several
 // accounts, like its chip. Tiles live in a ListModel keyed by provider id: new figures every second keep
 // each tile, its focus and its hover; only a provider added, removed or moved changes the tiles.
@@ -100,7 +100,7 @@ Flow {
       id: tile
       required property string tileKey
       readonly property var modelData: root.optionById[tileKey]
-        || ({ value: tileKey, label: "", name: tileKey, iconUrl: "", mark: "", figure: "", unit: "", fill: 0, alert: false, failed: false, dots: null })
+        || ({ value: tileKey, label: "", name: tileKey, iconUrl: "", mark: "", figure: "", unit: "", fill: 0, metered: false, alert: false, failed: false, dots: null })
       readonly property bool selected: tileKey === root.value
       readonly property color figureColor: modelData.alert ? root.urgent : root.foreground
 
@@ -209,7 +209,7 @@ Flow {
                 readonly property bool dashed: info.state === "error"
                 readonly property color ring: info.state === "critical" ? root.urgent
                   : info.state === "warning" ? root.alpha(root.urgent, 0.7)
-                  : dashed ? Qt.darker(root.foreground, 1.55)
+                  : dashed ? UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
                   : info.state === "unknown" ? root.alpha(root.foreground, 0.3) : root.alpha(root.foreground, 0.55)
                 objectName: "tileDot-" + index
                 width: Style.space(5)
@@ -252,7 +252,7 @@ Flow {
               visible: accountDots.extra > 0
               anchors.verticalCenter: parent.verticalCenter
               text: "+" + accountDots.extra
-              color: Qt.darker(root.foreground, 1.55)
+              color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
             }
@@ -288,7 +288,7 @@ Flow {
             anchors.leftMargin: figureText.contentWidth + Style.spacing.sm
             anchors.baseline: figureText.baseline
             text: tile.modelData.unit
-            color: Qt.darker(root.foreground, 1.55)
+            color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
@@ -300,6 +300,8 @@ Flow {
           height: Style.space(4)
 
           Rectangle {
+            objectName: "tileMeterTrack-" + tile.tileKey
+            visible: tile.modelData.metered
             anchors.fill: parent
             color: root.alpha(root.foreground, 0.14)
           }

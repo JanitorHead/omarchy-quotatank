@@ -4,6 +4,22 @@ All notable changes to this project will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- **A failed read says so and offers Try again,** in Limits and in Costs, instead of asking you to sign in. With no provider on, Limits has a **Choose providers** button.
+- **A low balance is what is left everywhere.** The tile, the chip and the meter said `$97.10 used` beside a headline of `$3.40 left`.
+- **Costs draws every bar as a share of the total.** Models, projects and agents were drawn against the largest one, so it always looked like all of it.
+
+### Fixed
+
+- **Secondary text reads on every theme.** It was darkened from the text color, so on light themes it stood out more than the main text, and on several dark ones it was too faint.
+- `use 503%/day` no longer shows when a limit resets in less than a day.
+- A provider with a setup problem is named in its error; every one said `CLIProxyAPI configuration required`.
+- The same reset no longer reads `1h 11m` in one place and `1h 12m` in another.
+- A tile draws no meter when nothing says how full it is, as with a prepaid balance: an empty one read as 0%.
+
 ## 3.6.0
 
 Accounts on a CLIProxyAPI 8.2 server are read again, more of its providers too, and Kiro works with an AWS Builder ID.

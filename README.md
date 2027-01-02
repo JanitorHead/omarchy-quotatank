@@ -115,7 +115,7 @@ Every limit has a meter and a forecast: a dashed stretch after the fill shows wh
 |---|---|
 | `runs out 17:50 · pace 58%` | At the projected rate, the limit empties before the window resets |
 | `lasts until reset` | At the projected rate, the limit lasts until the window resets |
-| `32% left over · use 24%/day` | A limit that resets in a day or more would leave this much unused at the current pace; the second part is the pace that spends it |
+| `32% left over · use 24%/day` | A limit that resets in a day or more would leave this much unused at the current pace; the second part, while a day or more is left, is the pace that spends it |
 | `45% left over when it ends · use 18%/day` | The same, when the subscription ends before the limit resets |
 | `Idle 1h 2m · pace 40%` | A 5-hour limit has not risen for an hour, so no projection is made |
 | `Collecting data · pace 12%` | A 5-hour limit has less than ten minutes of samples so far |

@@ -4,6 +4,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "UsageLogic.js" as UsageLogic
 
 // One persistent notice for something that just happened to an account (Omarchy switched it, a limit
 // reset, omp lost a sign-in). It opens and closes by height and opacity, and keeps its text while
@@ -102,7 +103,7 @@ Item {
       anchors.rightMargin: card.contentRightInset
       anchors.topMargin: card.contentTopInset
       text: "×"
-      foreground: Qt.darker(root.foreground, 1.3)
+      foreground: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
       fontFamily: root.fontFamily
       fontSize: Style.font.body
       horizontalPadding: Style.spacing.md

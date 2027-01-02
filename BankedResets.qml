@@ -25,7 +25,7 @@ Column {
 
   readonly property var kinds: UsageLogic.accountResetKinds(account, nowSeconds)
   readonly property string note: UsageLogic.accountResetNote(account)
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   // The names line up whatever each row counts.
   readonly property real countWidth: {
     var widest = 0

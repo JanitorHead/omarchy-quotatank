@@ -64,7 +64,7 @@ Column {
       readonly property color tone: stressed ? root.urgent : root.foreground
       readonly property color foreground: root.foreground
       readonly property color urgent: root.urgent
-      readonly property color dim: Qt.darker(root.foreground, 1.55)
+      readonly property color dim: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
       readonly property bool markShown: false
       readonly property string fontFamily: root.fontFamily
 
@@ -78,7 +78,7 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         width: captionMetrics.advanceWidth("30d")
         text: UsageLogic.rowPeriodTag(meterRow.row) || "—"
-        color: Qt.darker(root.foreground, 1.55)
+        color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
       }

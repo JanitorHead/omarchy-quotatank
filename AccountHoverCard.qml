@@ -4,6 +4,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "UsageLogic.js" as UsageLogic
 
 // Hover card of a menu bar chip whose provider has two or more accounts (DESIGN §2.4), drawn from
 // UsageLogic.barHoverModel(). Same surface as Omarchy's popup cards. A header with the provider, the
@@ -23,7 +24,7 @@ Ui.BorderSurface {
   property color foreground: Commons.Color.popups.text
   property color urgent: Commons.Color.urgent
   property color accent: Commons.Color.accent
-  property color dim: Qt.darker(foreground, 1.55)
+  property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   property string fontFamily: Style.font.family
   property string clockFormat: "HH:mm"
   // Epoch seconds of the reading, the newest point of every sparkline.

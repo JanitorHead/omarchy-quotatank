@@ -25,7 +25,7 @@ Item {
   property string fontFamily: Style.font.family
   property var motion: null
 
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   readonly property var lanes: runway ? UsageLogic.listOrEmpty(runway.lanes) : []
   readonly property real horizon: runway ? Math.max(1, Number(runway.horizon)) : 1
   readonly property bool hasGap: !!runway && runway.gap > 0
@@ -177,7 +177,7 @@ Item {
             readonly property real endX: !laneData || laneData.idle === true ? startX
               : Math.round(laneArea.trackWidth * Math.max(0, Math.min(1, laneData.end / root.horizon)))
             readonly property color barColor: gap ? root.alpha(root.urgent, placement === "inside" ? 0.25 : 0.55)
-              : primary ? root.foreground : Qt.darker(root.foreground, 1.35)
+              : primary ? root.foreground : UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
             readonly property string note: root.noteFor(laneData)
             readonly property real noteWidth: noteMetrics.advanceWidth(note)
             readonly property real noteGap: Style.spacing.sm

@@ -4,6 +4,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "UsageLogic.js" as UsageLogic
 
 // A settings text box that never lets the shell fetch clipboard text on its own. In Qt 6.11 and
 // 6.12.0 an editable TextInput (what TextField is built on) pulls the whole clipboard text on every
@@ -193,7 +194,7 @@ FocusScope {
           width: parent.width
           visible: edit.text === "" && edit.preeditText === ""
           text: root.placeholderText
-          color: Qt.darker(root.foreground, 1.6)
+          color: UsageLogic.quiet(root.foreground, Commons.Color.popups.background)
           font: root.font
           elide: Text.ElideRight
         }

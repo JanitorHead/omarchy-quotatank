@@ -20,7 +20,7 @@ Item {
   property color foreground: Commons.Color.foreground
   property color urgent: Commons.Color.urgent
   property color providerColor: foreground
-  property color dim: Qt.darker(foreground, 1.55)
+  property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   property string fontFamily: Style.font.family
   property real nowSeconds: 0
   property string clockFormat: "HH:mm"

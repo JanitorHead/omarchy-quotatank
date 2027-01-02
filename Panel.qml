@@ -18,7 +18,7 @@ Ui.Panel {
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   readonly property color surface: Commons.Color.popups.background
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
@@ -360,10 +360,19 @@ Ui.Panel {
     return UsageLogic.moneySeverity(UsageLogic.spendable(provider), creditWarningUsd, creditCriticalUsd)
   }
 
+  function moneyIsLow(provider) {
+    var level = moneySeverityOf(provider)
+    return level === "warning" || level === "critical"
+  }
+
+  // The side money shows on: what is left when the balance is low, as its alert counts it, else the chosen one.
+  function moneyMode(provider, mode) { return moneyIsLow(provider) ? "Remaining" : mode }
+
   // One overview tile: logo, short name, the most pressing figure on the chosen side, and a mini
   // meter. Money providers show dollars on that side too. A failed refresh shows its short reason. An
   // ended subscription shows the money it still holds, else "ended". A provider with several accounts shows
-  // the counted account with the least headroom and the dots of its account state, like its chip.
+  // the counted account with the least headroom and the dots of its account state, like its chip. `metered` is
+  // false when nothing says how full the meter is (a failure, a prepaid balance): an empty one would read as 0%.
   function providerTile(provider) {
     var id = String(provider.id)
     var failed = String(provider.status) === "error"
@@ -373,7 +382,7 @@ Ui.Panel {
     var reading = !failed && state && state.value >= 0 ? accounts[state.value] : provider
     var ended = UsageLogic.subscriptionEnded(reading)
     var empty = UsageLogic.endedWithoutMoney(reading)
-    var money = failed || empty ? null : UsageLogic.moneyView(reading, mode)
+    var money = failed || empty ? null : UsageLogic.moneyView(reading, moneyMode(reading, mode))
     var remaining = failed || ended ? null : UsageLogic.minRemaining(reading)
     var shown = remaining === null ? null : (mode === "Remaining" ? remaining : UsageLogic.usedFromRemaining(remaining))
     return {
@@ -388,6 +397,7 @@ Ui.Panel {
         : (shown === null ? "—" : UsageLogic.formatPercent(shown) + "%"),
       unit: money !== null ? money.unit : shown === null ? "" : (mode === "Remaining" ? "left" : "used"),
       fill: money !== null ? (money.share === null ? 0 : money.share / 100) : shown === null ? 0 : shown / 100,
+      metered: money !== null ? money.share !== null : shown !== null,
       alert: empty || providerNeedsAttention(provider),
       failed: failed || empty,
       dots: state ? state.dots : null
@@ -398,9 +408,7 @@ Ui.Panel {
   // money it can still spend is at a low-balance threshold.
   function providerNeedsAttention(provider) {
     if (!provider) return false
-    if (String(provider.status) === "error") return true
-    var money = moneySeverityOf(provider)
-    if (money === "warning" || money === "critical") return true
+    if (String(provider.status) === "error" || moneyIsLow(provider)) return true
     var rows = UsageLogic.listOrEmpty(provider.windows)
     for (var i = 0; i < rows.length; i++) {
       var severity = windowSeverity(rows[i])
@@ -483,10 +491,8 @@ Ui.Panel {
     if (money !== null) {
       var spend = provider.credits && provider.credits.spend ? provider.credits.spend : {}
       var runway = UsageLogic.moneyRunway(money, spend.weekly, nowMs / 1000)
-      var moneyLevel = moneySeverityOf(provider)
-      moneyLow = moneyLevel === "warning" || moneyLevel === "critical"
-      // A low balance is what is left, as its alert is.
-      var view = UsageLogic.moneyView(provider, moneyLow ? "Remaining" : quotaModeFor(provider.id))
+      moneyLow = moneyIsLow(provider)
+      var view = UsageLogic.moneyView(provider, moneyMode(provider, quotaModeFor(provider.id)))
       moneyLine = { figure: view.text, urgent: moneyLow, money: true,
         caption: (view.unit === "used" ? "used of " + UsageLogic.formatMoney(view.total, view.currency) : "left")
           + (runway ? " · lasts " + runway : "") }
@@ -915,8 +921,10 @@ Ui.Panel {
   // The read state lives here, in a line that is always there, so starting or finishing a read moves nothing.
   function footerLeft() {
     if (viewMode === "costs") {
-      if (costBackend.fetchError !== "") return costBackend.fetchError
+      // Without a scan to show, the page itself says what failed.
+      if (costBackend.fetchError !== "" && costsView.hasResult) return costBackend.fetchError
       if (costBackend.loading) return "Loading session history…"
+      if (costBackend.fetchError !== "") return ""
       if (costBackend.lastSuccessAt > 0)
         return "Updated " + Qt.formatTime(new Date(costBackend.lastSuccessAt), "HH:mm")
       return "Open Costs to load session history"
@@ -925,8 +933,9 @@ Ui.Panel {
       var minutes = Math.max(1, Math.round((nowMs - backend.lastSuccessAt) / 60000))
       return "Last reading " + (minutes < 60 ? minutes + " min" : UsageLogic.formatDuration(minutes * 60)) + " ago · retrying"
     }
-    if (backend.fetchError !== "") return backend.fetchError
+    if (backend.fetchError !== "" && providers.length > 0) return backend.fetchError
     if (backend.loading) return "Refreshing…"
+    if (backend.fetchError !== "") return ""
     if (backend.lastSuccessAt > 0) return "Updated " + Qt.formatTime(new Date(backend.lastSuccessAt), tickTimeFormat)
     return "Waiting for first refresh"
   }
@@ -1382,7 +1391,7 @@ Ui.Panel {
           readonly property string secondaryWindow: blocking !== "" || poolChip ? "none" : limits.bottom
           // Money providers (OpenRouter, DeepSeek) lead with the balance on the chosen side; their tightest limit, if any, sits below.
           readonly property var money: failed || poolChip ? null : UsageLogic.spendable(reading)
-          readonly property var moneyShown: money === null ? null : UsageLogic.moneyView(reading, providerChip.quotaMode)
+          readonly property var moneyShown: money === null ? null : UsageLogic.moneyView(reading, root.moneyMode(reading, providerChip.quotaMode))
           // From moneyShown, not money: while a new reading propagates, money can change before moneyShown does.
           readonly property bool moneyChip: moneyShown !== null
           // A second line that would repeat the first (the most constrained limit is the weekly one
@@ -2002,19 +2011,52 @@ Ui.Panel {
             }
           }
 
+          FailureCard {
+            objectName: "limitsFailure"
+            visible: root.viewMode === "limits" && root.providers.length === 0 && backend.fetchError !== ""
+            width: parent.width
+            radius: root.usageCardRadius
+            title: "Your limits could not be read"
+            message: backend.fetchError
+            actionText: "Try again"
+            actionEnabled: !backend.loading
+            foreground: root.foreground
+            urgent: root.urgent
+            fontFamily: root.fontFamily
+            onActed: root.refreshNow()
+          }
+
           PlainText {
-            visible: root.viewMode === "limits" && root.providers.length === 0 && (!backend.loading || root.skeletonDue)
+            objectName: "limitsEmpty"
+            visible: root.viewMode === "limits" && root.providers.length === 0 && backend.fetchError === ""
+              && (!backend.loading || root.skeletonDue)
             width: parent.width
             topPadding: root.skeletonDue ? 0 : Style.spacing.huge
-            bottomPadding: root.skeletonDue ? 0 : Style.spacing.huge
-            text: backend.loading
-              ? "Reading your limits…"
-              : "Nothing to show yet. Sign in to a provider's CLI or app, or turn one on under Settings → Providers."
+            text: backend.loading ? "Reading your limits…" : "No provider is signed in or turned on."
             color: root.dim
             font.family: root.fontFamily
             font.pixelSize: root.skeletonDue ? Style.font.caption : Style.font.body
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
+          }
+
+          Item {
+            visible: root.viewMode === "limits" && root.providers.length === 0 && backend.fetchError === "" && !backend.loading
+            width: parent.width
+            implicitHeight: chooseProviders.implicitHeight + Style.spacing.huge
+
+            Ui.Button {
+              id: chooseProviders
+              objectName: "chooseProviders"
+              anchors.horizontalCenter: parent.horizontalCenter
+              text: "Choose providers"
+              bordered: true
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              fontSize: Style.font.bodySmall
+              focusable: true
+              onClicked: root.showSettings("providers")
+            }
           }
 
           // What the selected account (or the provider itself) says: header, hero line, limits, runway,
@@ -2106,63 +2148,24 @@ Ui.Panel {
               }
             }
 
-            Ui.BorderSurface {
-              id: errorCard
+            // The same one-click fix Settings offers, right where the failure is reported. An account
+            // of several signs in from its own folder, so only the provider's own failure offers it.
+            FailureCard {
+              readonly property var entry: root.accountOverview || !root.provider ? null : UsageLogic.localProvider(root.provider.id)
+              readonly property var setup: UsageLogic.setupActionFor(entry, root.provider, backend.payload, backend.mainComputer)
+              objectName: "providerFailure"
               visible: !!root.detail && root.detail.status === "error"
               width: parent.width
-              implicitHeight: errorColumn.implicitHeight + errorCard.contentTopInset + errorCard.contentBottomInset
-              color: root.alpha(root.urgent, 0.09)
-              borderSpec: Border.flat(root.alpha(root.urgent, 0.4), Style.spacing.hairline)
-              padding: Style.spacing.xxl
               radius: root.usageCardRadius
-
-              Column {
-                id: errorColumn
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.leftMargin: errorCard.contentLeftInset
-                anchors.rightMargin: errorCard.contentRightInset
-                anchors.topMargin: errorCard.contentTopInset
-                spacing: Style.spacing.labelGap
-
-                PlainText {
-                  width: parent.width
-                  text: UsageLogic.errorTitle(root.detail)
-                  color: root.urgent
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                  font.bold: true
-                  wrapMode: Text.WordWrap
-                }
-
-                PlainText {
-                  width: parent.width
-                  text: root.errorBody(root.detail)
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.bodySmall
-                  wrapMode: Text.WordWrap
-                }
-
-                // The same one-click fix Settings offers, right where the failure is reported. An account
-                // of several signs in from its own folder, so only the provider's own failure offers it.
-                Ui.Button {
-                  id: errorSetupButton
-                  objectName: "errorSetupButton"
-                  readonly property var entry: root.accountOverview || !root.provider ? null : UsageLogic.localProvider(root.provider.id)
-                  readonly property var action: UsageLogic.setupActionFor(entry, root.provider, backend.payload, backend.mainComputer)
-                  visible: action.kind === "signin" || action.kind === "install"
-                  text: root.setupWatchId !== "" && entry && root.setupWatchId === entry.id ? "Waiting for the sign-in…" : action.label
-                  bordered: true
-                  foreground: root.foreground
-                  fontFamily: root.fontFamily
-                  fontSize: Style.font.bodySmall
-                  focusable: true
-                  tooltipText: action.command
-                  onClicked: root.startSetup(entry, action)
-                }
-              }
+              title: UsageLogic.errorTitle(root.detail)
+              message: root.errorBody(root.detail)
+              actionText: setup.kind !== "signin" && setup.kind !== "install" ? ""
+                : root.setupWatchId !== "" && entry && root.setupWatchId === entry.id ? "Waiting for the sign-in…" : setup.label
+              actionTooltip: setup.command
+              foreground: root.foreground
+              urgent: root.urgent
+              fontFamily: root.fontFamily
+              onActed: root.startSetup(entry, setup)
             }
 
             PlainText {
@@ -2343,6 +2346,7 @@ Ui.Panel {
             motion: root.motion
             ompActivity: root.ompActivity
             onPeriodRequested: function(days) { costBackend.selectPeriod(days) }
+            onRetryRequested: root.refreshNow()
             onMenuClosed: Qt.callLater(function() {
               if (root.opened && !root.configuring && !resetBackend.active)
                 keyCatcher.forceActiveFocus()
@@ -2430,7 +2434,7 @@ Ui.Panel {
     property var provider: null
     readonly property var credits: provider ? provider.credits : null
     readonly property var amount: UsageLogic.spendable(provider)
-    readonly property var view: UsageLogic.moneyView(provider, root.selectedQuotaMode)
+    readonly property var view: UsageLogic.moneyView(provider, root.moneyMode(provider, root.selectedQuotaMode))
     readonly property var share: view ? view.share : null
     readonly property string level: provider ? root.moneySeverityOf(provider) : "none"
     readonly property bool stressed: level === "warning" || level === "critical"

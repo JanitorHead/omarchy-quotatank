@@ -6,6 +6,7 @@ import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "UsageLogic.js" as UsageLogic
 
 // One account in the ACCOUNTS list: state dot · name and one status line · short and long limits, which
 // move while the account spends · action (the "in use" tag, a Use button, or a proxy account's banked resets).
@@ -50,7 +51,7 @@ Ui.BorderSurface {
   property real requestAt: 0
   property string meterStyle: "projection"
 
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: UsageLogic.quiet(foreground, Commons.Color.popups.background)
   readonly property bool hovered: rowMouse.containsMouse
   readonly property color valueColor: severity === "warning" || severity === "critical" ? urgent : foreground
   readonly property bool hasAction: inUse || canUse || resetSlot
