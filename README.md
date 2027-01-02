@@ -90,7 +90,7 @@ Every source of a second account shows the same way:
 - **Several API keys for one provider.** Under **Settings → Providers**, a provider with a saved key offers **Add another key…**: name it and save it, and it is read on its own.
 - **omp's accounts**, on this computer or on another one you added. An account you also use directly appears once.
 - **Another computer's accounts**, read over SSH: its sign-ins, keys and omp, each named by its computer. An account signed in on both computers appears once, and when one copy fails the other stands in.
-- **CLIProxyAPI accounts** for Codex, Kimi and Antigravity, each with its plan and its banked Codex resets behind a confirmation.
+- **CLIProxyAPI accounts** for Codex, Kimi and Antigravity, and for the other providers Quotatank knows, except Claude, when a CLIProxyAPI plugin reports their quota, each with its plan and its banked Codex resets behind a confirmation.
 
 In the menu bar, a dot per account sits beside the chip: filled for the account counted, a ring coloured by each other account's state. Hover the chip for every account's 5-hour and weekly use and its trend. In Limits, each row says what matters now (`spending now`, `used up · back 18:02`, `switched 16:27`) beside its 5-hour and weekly meters, which move while the account spends; pick a row for its full detail.
 
@@ -337,7 +337,7 @@ Quotatank copies its readers to `~/.cache/quotatank` there and changes nothing e
 2. Enter the server URL, for example `http://127.0.0.1:8317`, and leave the field.
 3. Enter the Management API key that the server's management panel accepts and press **Save**. Client API keys and bcrypt hashes do not work.
 
-The proxy's Codex, Kimi, and Antigravity accounts join the providers you monitor, one row each, beside this computer's; an account this computer already read fine is not asked for again. Claude accounts on the proxy are not read: Claude's limits come from Claude Code's status line. The key is saved to a private file (`0600`) and is never loaded back into the form. Remote servers must allow remote management. The optional CPA Usage Keeper adds the last-used account to the menu bar; see the [account activity guide](https://github.com/JanitorHead/omarchy-quotatank/blob/main/docs/keeper-deployment.md).
+The proxy's Codex, Kimi, and Antigravity accounts, and those of other providers with a CLIProxyAPI quota plugin (OpenCode Go, for example), join the providers you monitor, one row each, beside this computer's; an account this computer already read fine is not asked for again. Claude accounts on the proxy are not read: Claude's limits come from Claude Code's status line. The key is saved to a private file (`0600`) and is never loaded back into the form. Remote servers must allow remote management. The optional CPA Usage Keeper adds the last-used account to the menu bar; see the [account activity guide](https://github.com/JanitorHead/omarchy-quotatank/blob/main/docs/keeper-deployment.md).
 
 ### omp
 

@@ -210,8 +210,7 @@ MAX_CODEX_RPC_LINE_BYTES = 2 * 1024 * 1024
 CODEX_RPC_READ_BYTES = 64 * 1024
 MAX_CLIPROXY_ACCOUNTS = 32
 MAX_CLIPROXY_PROVIDERS = 32
-# Managed account types whose quota CLIProxyAPI can look up; other providers are listed as unsupported. Claude is not
-# one: only Claude Code may read a Claude subscription's limits, so Quotatank reads them from its status line.
+# The providers whose quota CLIProxyAPI can look up without a quota plugin.
 CLIPROXY_QUOTA_PROVIDERS = ("codex", "kimi", "antigravity")
 
 
@@ -1333,6 +1332,8 @@ def kimi_credentials_path() -> Path:
 
 
 KIMI_DEFAULT_BASE_URL = "https://api.kimi.com/coding/v1"
+# kimi.ai has its own accounts: one there is not the kimi.com account with the same email. Its readings name it in `site`.
+KIMI_AI = "kimi.ai"
 
 
 def kimi_api_base() -> str:
@@ -1401,6 +1402,8 @@ def fetch_kimi(timeout: float) -> dict[str, Any]:
         windows=windows,
         credits=credits,
     )
+    if urllib.parse.urlsplit(base_url).hostname == "api." + KIMI_AI:
+        result["site"] = KIMI_AI
     if not windows and credits is None:
         result["notice"] = "Kimi returned no active usage limits."
     return result
@@ -7622,7 +7625,8 @@ def normalize_cliproxy_url(address: str) -> str:
                 or parts.query or parts.fragment):
             raise ValueError
         path = parts.path.rstrip("/")
-        for suffix in ("/management.html", "/v0/management/auth-files", "/v0/management"):
+        for suffix in ("/management.html", "/v8/management/credentials", "/v8/management",
+                       "/v0/management/auth-files", "/v0/management"):
             if path.endswith(suffix):
                 path = path[:-len(suffix)].rstrip("/")
                 break
@@ -7633,10 +7637,15 @@ def normalize_cliproxy_url(address: str) -> str:
         raise ProviderFailure("config", "Proxy URL must be an HTTP(S) server or management URL without credentials, query, or fragment.") from None
 
 
+# Management API path -> the v0 path of proxies older than the v8 API; CLIProxyAPI 8.2.0 removed v0.
+CLIPROXY_V0_PATHS = {"credentials": "auth-files", "requests/api-call": "api-call"}
+
+
 class CliProxyClient:
     def __init__(self, address: str, key: str):
         self.base_url = normalize_cliproxy_url(address)
         self.key = key
+        self.v0: bool | None = None  # Unknown until the first answer.
         self.opener: urllib.request.OpenerDirector | None = None
 
     def key_opener(self) -> urllib.request.OpenerDirector:
@@ -7649,12 +7658,26 @@ class CliProxyClient:
         return self.opener
 
     def request(self, path: str, timeout: float, payload: dict[str, Any] | None = None) -> Any:
+        deadline = time.monotonic() + timeout
+        if not self.v0:
+            try:
+                answer = self.send("/v8/management/" + path, timeout, payload)
+                self.v0 = False
+                return answer
+            except ProviderFailure as failure:
+                if failure.http_status != 404 or self.v0 is False:
+                    raise
+        answer = self.send("/v0/management/" + CLIPROXY_V0_PATHS[path], max(0.1, deadline - time.monotonic()), payload)
+        self.v0 = True
+        return answer
+
+    def send(self, path: str, timeout: float, payload: dict[str, Any] | None) -> Any:
         headers = {"Authorization": "Bearer " + self.key, "Accept": "application/json"}
         body = None
         if payload is not None:
             headers["Content-Type"] = "application/json"
             body = json.dumps(payload).encode("utf-8")
-        request = urllib.request.Request(self.base_url + "/v0/management/" + path, data=body, headers=headers)
+        request = urllib.request.Request(self.base_url + path, data=body, headers=headers)
         opener = self.key_opener()
         deadline = time.monotonic() + timeout
         try:
@@ -7682,7 +7705,7 @@ class CliProxyClient:
             raise ProviderFailure("malformed", "CLIProxyAPI returned unreadable JSON.") from None
 
     def auth_files(self, timeout: float) -> list[dict[str, Any]]:
-        payload = self.request("auth-files", timeout)
+        payload = self.request("credentials", timeout)
         if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
             raise ProviderFailure("malformed", "CLIProxyAPI returned an invalid account list.")
         return [entry for entry in payload["files"] if isinstance(entry, dict)]
@@ -7698,7 +7721,7 @@ class CliProxyClient:
         }
         if data is not None:
             request["data"] = json.dumps(data)
-        payload = self.request("api-call", timeout, request)
+        payload = self.request("requests/api-call", timeout, request)
         if not isinstance(payload, dict):
             raise ProviderFailure("malformed", "CLIProxyAPI returned an invalid usage response.")
         status = number(payload.get("status_code", payload.get("statusCode")))
@@ -7717,6 +7740,134 @@ class CliProxyClient:
             return json.loads(body)
         except (TypeError, ValueError):
             raise ProviderFailure("malformed", "The managed provider returned unreadable usage data.") from None
+
+
+CLIPROXY_CODEX_HEADER = "x-codex-"
+CLIPROXY_SEEN_SOURCE = "Last response through CLIProxyAPI"
+
+
+def cliproxy_observation(raw: Any) -> tuple[int, dict[str, Any]] | None:
+    """When the proxy saw a Codex response and what its headers said of the limits, or None without both."""
+    signals = raw.get("signals") if isinstance(raw, dict) else None
+    observed_at = utc_timestamp(raw.get("observed_at")) if isinstance(signals, dict) else None
+    if observed_at is None:
+        return None
+    return observed_at, {name.lower().removeprefix(CLIPROXY_CODEX_HEADER): value for name, value in signals.items()
+                         if name.lower().startswith(CLIPROXY_CODEX_HEADER)}
+
+
+CODEX_WINDOW_HEADER = re.compile(r"(?:(?P<limit>.+)-)?(?P<role>primary|secondary)-used-percent")
+
+
+def cliproxy_codex_limit(observed_at: int, signals: dict[str, Any], limit: str) -> dict[str, Any]:
+    """One limit of a Codex response's headers, in the shape Codex's usage endpoint gives it."""
+    windows: dict[str, Any] = {}
+    for role in ("primary", "secondary"):
+        header = f"{limit}-{role}-" if limit else role + "-"
+        minutes, reset_in = number(signals.get(header + "window-minutes")), number(signals.get(header + "reset-after-seconds"))
+        reset = epoch_seconds(signals.get(header + "reset-at"))
+        if not any((number(signals.get(header + "used-percent")), minutes, reset, reset_in)):
+            continue  # A limit the plan does not have comes as zeros.
+        windows[role + "_window"] = {
+            "used_percent": signals.get(header + "used-percent"),
+            "limit_window_seconds": minutes * 60 if minutes is not None else None,
+            "reset_at": reset if reset is not None or reset_in is None else observed_at + reset_in}
+    return windows
+
+
+def codex_seen_limits(entry: dict[str, Any], since: float) -> tuple[int, dict[str, Any]] | None:
+    """When the proxy last saw the account's own limits after `since` (or a model's, when it saw no other), and those
+    limits with the model limits in the last response of each model; None when no response named any. The last response
+    of all may name no limits (a bare Retry-After). The headers name no banked resets, so there is no count of them."""
+    models = entry.get("model_quotas")
+    rows = [cliproxy_observation(raw) for raw in (entry.get("quota"), *(models.values() if isinstance(models, dict) else ()))]
+    seen = sorted((row for row in rows if row and row[0] >= since), key=lambda row: row[0], reverse=True)
+    def measures(row: tuple[int, dict[str, Any]], of_account: bool) -> bool:
+        return any((match := CODEX_WINDOW_HEADER.fullmatch(header)) and (match.group("limit") is None) is of_account
+                   and number(used) is not None for header, used in row[1].items())
+
+    latest = next((row for of_account in (True, False) for row in seen if measures(row, of_account)), None)
+    if latest is None:
+        return None
+    claims = entry.get("id_token") if isinstance(entry.get("id_token"), dict) else {}
+    observed_at, signals = latest
+    payload: dict[str, Any] = {"plan_type": signals.get("plan-type") or claims.get("plan_type"),
+                               "rate_limit": cliproxy_codex_limit(observed_at, signals, "")}
+    if "credits-balance" in signals:
+        payload["credits"] = {"balance": signals["credits-balance"], **{
+            key: str(signals.get("credits-" + key.replace("_", "-"))).lower() == "true" for key in ("has_credits", "unlimited")}}
+    extra: dict[str, Any] = {}
+    for observed_at, signals in seen:
+        for header in signals:
+            match = CODEX_WINDOW_HEADER.fullmatch(header)
+            limit = match.group("limit") if match else None
+            if not limit:
+                continue
+            name = str(signals.get(limit + "-limit-name") or limit.removeprefix("additional-").replace("-", " ").title())
+            # One limit has other header names over HTTP than over a websocket; only its own name is the same.
+            extra.setdefault(re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"),
+                             {"limit_name": name, "rate_limit": cliproxy_codex_limit(observed_at, signals, limit)})
+    payload["code_review_rate_limit"] = extra.pop("code-review", {}).get("rate_limit")
+    payload["additional_rate_limits"] = [extra[limit] for limit in sorted(extra)]
+    windows, credits, plan = parse_cliproxy_codex(payload)
+    raw_plan = str(payload["plan_type"] or "")
+    return latest[0], {"windows": windows, "credits": credits, "planType": clean_message(raw_plan),
+                       "plan": clean_message(plan or CODEX_PLAN_LABELS.get(raw_plan, raw_plan.replace("_", " ").title()))}
+
+
+def codex_seen_instead(entry: dict[str, Any], failed: dict[str, Any]) -> dict[str, Any]:
+    """A Codex account whose lookup failed, with the limits the proxy last saw in a response it passed on: a stale
+    reading from that time. `failed` itself when the proxy saw none within STALE_READING_SECONDS, or when the account
+    needs the user."""
+    now = time.time()
+    if failed.get("errorKind") not in STALE_READING_ERROR_KINDS | {"malformed"}:
+        return failed
+    seen = codex_seen_limits(entry, now - STALE_READING_SECONDS)
+    if seen is None or not seen[1]["windows"]:  # A limit sent as zeros is no limit.
+        return failed
+    observed_at, limits = seen
+    limits["windows"] = [dict(window, used=0.0, remaining=100.0, resetsAt=None)
+                         if window["resetsAt"] is not None and window["resetsAt"] <= now else window
+                         for window in limits["windows"]]
+    seen_at = datetime.fromtimestamp(min(observed_at, now), timezone.utc).isoformat()
+    return {**failed, **limits, "status": "ok", "stale": True, "source": CLIPROXY_SEEN_SOURCE, "fetchedAt": seen_at, "readAt": seen_at}
+
+
+# The names quota plugins give the usual limits -> row id, label and length. Others keep their own name.
+CLIPROXY_PLUGIN_WINDOWS = {
+    **dict.fromkeys(("5h", "five_hour", "session"), ("session", "5-hour limit", FIVE_HOURS)),
+    **dict.fromkeys(("7d", "seven_day", "weekly"), ("weekly", "Weekly limit", SEVEN_DAYS)),
+    "monthly": ("monthly", "Monthly limit", THIRTY_DAYS)}
+
+
+def has_quota_plugin(entry: dict[str, Any]) -> bool:
+    return entry.get("supports_quota") is True and isinstance(entry.get("quota_plugin_id"), str) and bool(entry["quota_plugin_id"])
+
+
+def parse_cliproxy_plugin(provider_id: str, payload: Any) -> tuple[list[dict[str, Any]], str]:
+    """The limits and plan in the answer every quota plugin of CLIProxyAPI gives (QuotaFetchResponse in its SDK)."""
+    if not isinstance(payload, dict):
+        raise ProviderFailure("malformed", "The proxy's quota plugin returned an unexpected answer.")
+    names = {**CLIPROXY_PLUGIN_WINDOWS, **({row[0]: row[1:] for row in OPENCODE_WINDOWS} if provider_id == "opencode" else {})}
+    groups = dict_list(payload.get("groups"))
+    windows: list[dict[str, Any]] = []
+    taken: dict[str, int] = {}
+    for group in groups:
+        title = clean_message(group.get("displayName") or group.get("display_name") or "") if len(groups) > 1 else ""
+        for bucket in dict_list(group.get("buckets")):
+            left = number(bucket.get("remainingFraction", bucket.get("remaining_fraction")))
+            if left is None or not 0 <= left <= 1:
+                continue
+            raw = clean_message(bucket.get("window") or "")
+            window_id, label, seconds = names.get(raw.lower()) or (raw, raw.replace("_", " ").capitalize() or "Limit", None)
+            window_id = re.sub(r"[^a-z0-9]+", "-", f"{title} {window_id}".lower()).strip("-") or "limit"
+            taken[window_id] = taken.get(window_id, 0) + 1
+            if taken[window_id] > 1:
+                window_id += f"-{taken[window_id]}"
+            windows.append(make_window(window_id, f"{title} · {label}" if title else label, 100 * (1 - left),
+                                       bucket.get("resetTime") or bucket.get("reset_time"), seconds))
+    subscription = payload.get("subscription") if isinstance(payload.get("subscription"), dict) else {}
+    return windows, str(subscription.get("tierName") or subscription.get("tier_name") or subscription.get("plan") or "")
 
 
 def parse_cliproxy_codex(payload: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str]:
@@ -7815,6 +7966,8 @@ def cliproxy_account_record(provider_id: str, entry: dict[str, Any]) -> dict[str
     result.update(source="CLIProxyAPI management API", authCommand="", origin="proxy",
                   accountId=hashlib.sha256((provider_id + ":" + identity).encode()).hexdigest()[:16],
                   account=clean_message(entry.get("email") or entry.get("label") or entry.get("account") or "Managed account"))
+    if cliproxy_provider(entry) == "kimi-ai":
+        result["site"] = KIMI_AI
     return result
 
 
@@ -7824,6 +7977,11 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
         result.update(status="disabled", notice="This account is paused in CLIProxyAPI.")
         return result
     try:
+        # `requires_sign_in` alone only says the proxy cannot renew the sign-in: it works until the token expires.
+        if entry.get("renewal_state") == "expired_sign_in_required":
+            raise ProviderFailure("expired", "Signed out of CLIProxyAPI. Sign in to this account again there.")
+        if timeout <= 0:
+            raise ProviderFailure("timeout", "CLIProxyAPI account checks timed out.")
         if provider_id == "codex":
             claims = entry.get("id_token") if isinstance(entry.get("id_token"), dict) else {}
             account_id = entry.get("chatgpt_account_id") or claims.get("chatgpt_account_id")
@@ -7836,8 +7994,15 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
             result["planType"] = clean_message(raw_plan)
             plan = plan or CODEX_PLAN_LABELS.get(raw_plan, raw_plan.replace("_", " ").title())
         elif provider_id == "kimi":
-            payload = client.usage(entry, "https://api.kimi.com/coding/v1/usages", {}, timeout)
+            host = "api.kimi.ai" if result.get("site") == KIMI_AI else "api.kimi.com"
+            payload = client.usage(entry, f"https://{host}/coding/v1/usages", {}, timeout)
             windows, credits, plan = parse_kimi_usage(payload)
+        elif provider_id != "antigravity":
+            index = str(entry.get("auth_index") or entry.get("authIndex") or "")
+            windows, plan = parse_cliproxy_plugin(provider_id, client.request(
+                f"plugins/{urllib.parse.quote(entry['quota_plugin_id'], safe='')}/quota?{urllib.parse.urlencode({'auth_index': index})}",
+                timeout))
+            credits = None
         else:
             project = entry.get("project_id")
             if not isinstance(project, str) or not project:
@@ -7850,6 +8015,8 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
                       account=clean_message(entry.get("email") or entry.get("label") or entry.get("account") or ""))
         if not windows and credits is None:
             result["notice"] = "The managed account returned no subscription limits."
+        elif len(windows) > MAX_READING_WINDOWS:
+            result["notice"] = f"Only the first {MAX_READING_WINDOWS} of this account's {len(windows)} limits are shown."
     except ProviderFailure as exc:
         result.update(status="error", errorKind=exc.kind, message=exc.message)
         if exc.http_status is not None:
@@ -7857,13 +8024,28 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
     except Exception:
         # Arbitrary proxy metadata/exception text must not expose credentials.
         result.update(status="error", errorKind="malformed", message="Could not read this CLIProxyAPI account's usage.")
-    return result
+    return codex_seen_instead(entry, result) if provider_id == "codex" and result["status"] == "error" else result
+
+
+def cliproxy_provider(entry: dict[str, Any]) -> str:
+    return str(entry.get("provider") or entry.get("type") or "").strip().lower()
+
+
+# CLIProxyAPI's provider names that are not Quotatank's ids.
+CLIPROXY_PROVIDER_IDS = {"gemini-cli": "gemini", "kimi-ai": "kimi", "opencode-go": "opencode", "xai": "grok"}
 
 
 def proxy_provider_id(entry: dict[str, Any]) -> str:
-    """The provider of a proxy account; the ones whose limits a proxy reads (CLIPROXY_QUOTA_PROVIDERS) have
-    Quotatank's ids already."""
-    return str(entry.get("provider") or entry.get("type") or "").strip().lower()
+    """Quotatank's id for the provider of a proxy account."""
+    return CLIPROXY_PROVIDER_IDS.get(cliproxy_provider(entry), cliproxy_provider(entry))
+
+
+def proxy_entry_readable(entry: dict[str, Any]) -> bool:
+    """Whether the proxy can tell this account's limits, and Quotatank knows its provider. Never a Claude account, not
+    even with a quota plugin: Claude's limits come from Claude Code's status line or omp."""
+    provider_id = proxy_provider_id(entry)
+    return provider_id in CLIPROXY_QUOTA_PROVIDERS or (
+        provider_id != "claude" and provider_id in PROVIDER_ORDER and has_quota_plugin(entry))
 
 
 def proxy_entry_enabled(entry: dict[str, Any]) -> bool:
@@ -7875,25 +8057,25 @@ def collect_cliproxy(provider_ids: list[str], timeout: float, address: str, key_
                      ) -> tuple[list[dict[str, Any]], list[str], list[dict[str, str]]]:
     """The proxy's accounts for `provider_ids` (one result per provider it has accounts for, each listed under
     `accounts`), the providers it has a working account for, and the accounts it was not asked about: an account
-    `healthy` names (provider id → emails read fine from another source this refresh) is not queried again, but
-    its id on the proxy is returned (`{"id", "accountId", "account"}`), since the proxy's live activity names it
+    `healthy` names (provider id → account_key read fine from another source this refresh) is not queried again, but
+    its id on the proxy is returned (`{"id", "accountId", "account"}`, and `site`), since the proxy's live activity names it
     so. Raises ProviderFailure when the proxy cannot be listed."""
     deadline = time.monotonic() + timeout
     client = CliProxyClient(address, read_cliproxy_key(key_path))
-    entries = [entry for entry in client.auth_files(timeout) if isinstance(entry, dict)]
-    found = sorted({provider_id for entry in entries if proxy_entry_enabled(entry)
-                    and (provider_id := proxy_provider_id(entry)) in CLIPROXY_QUOTA_PROVIDERS})
+    entries = [entry for entry in client.auth_files(timeout) if proxy_entry_readable(entry)]
+    found = sorted({proxy_provider_id(entry) for entry in entries if proxy_entry_enabled(entry)})
     skip = healthy or {}
-    wanted = [provider_id for provider_id in provider_ids if provider_id in CLIPROXY_QUOTA_PROVIDERS]
+    held = {proxy_provider_id(entry) for entry in entries}
+    wanted = [provider_id for provider_id in provider_ids if provider_id in held]
 
     def skipped(entry: dict[str, Any], provider_id: str) -> bool:
-        return account_email({"account": entry.get("email")}) in skip.get(provider_id, set())
+        return account_key(dict(cliproxy_account_record(provider_id, entry), account=entry.get("email"))) in skip.get(provider_id, set())
 
     aliases = []
     for entry in entries:
         if (provider_id := proxy_provider_id(entry)) in wanted and skipped(entry, provider_id):
             record = cliproxy_account_record(provider_id, entry)
-            aliases.append({"id": provider_id, "accountId": record["accountId"], "account": record["account"]})
+            aliases.append({key: record[key] for key in ("id", "accountId", "account", "site") if key in record})
 
     def fetch(provider_id: str) -> dict[str, Any] | None:
         matching = [entry for entry in entries if proxy_provider_id(entry) == provider_id
@@ -7902,19 +8084,16 @@ def collect_cliproxy(provider_ids: list[str], timeout: float, address: str, key_
             return None
 
         def account(entry: dict[str, Any]) -> dict[str, Any]:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return dict(cliproxy_account_record(provider_id, entry), status="error", errorKind="timeout",
-                            message="CLIProxyAPI account checks timed out.")
-            return fetch_cliproxy_account(provider_id, entry, client, remaining)
+            return fetch_cliproxy_account(provider_id, entry, client, deadline - time.monotonic())
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             readings = list(pool.map(account, matching[:MAX_CLIPROXY_ACCOUNTS]))
-        successful = [reading for reading in readings if reading["status"] == "ok"]
+        successful = [reading for reading in readings if not unusable(reading)]
+        shown = successful or [reading for reading in readings if reading["status"] == "ok"]
         # A rotating pool still has capacity when one account is exhausted.
         # Select by the binding window, never sum unrelated percentages.
         active = [reading for reading in readings if reading["status"] != "disabled"]
-        best = dict(max(successful, key=lambda reading: 100 - used if (used := dynamic_window_used(reading)) is not None else -1) if successful else (active or readings)[0])
+        best = dict(max(shown, key=lambda reading: 100 - used if (used := dynamic_window_used(reading)) is not None else -1) if shown else (active or readings)[0])
         best["accounts"] = readings
         best["accountCount"] = len(matching)
         best["availableCount"] = len(successful)
@@ -8369,13 +8548,18 @@ def temporary_http_status(status: Any) -> bool:
     return code is not None and (code == REQUEST_TIMEOUT_STATUS or code >= 500)
 
 
+def temporary_failure(failed: dict[str, Any]) -> bool:
+    return (failed.get("status") == "error" and failed.get("errorKind") in STALE_READING_ERROR_KINDS
+            and (failed.get("errorKind") != "http" or temporary_http_status(failed.get("httpStatus"))))
+
+
 def stale_reading(saved: dict[str, Any], failed: dict[str, Any], stamp: int) -> dict[str, Any] | None:
+    """The saved reading to show instead of a temporary failure, or of older limits a proxy saw whatever the failure
+    was; None when there is none from the last day."""
     read_at = saved.get("readAt")
     reading = saved.get("reading")
     if (
-        failed.get("status") != "error"
-        or failed.get("errorKind") not in STALE_READING_ERROR_KINDS
-        or (failed.get("errorKind") == "http" and not temporary_http_status(failed.get("httpStatus")))
+        not (failed.get("source") == CLIPROXY_SEEN_SOURCE or temporary_failure(failed))
         or (isinstance(failed.get("subscription"), dict) and failed["subscription"].get("ended") is True)
         or not isinstance(read_at, int)
         or stamp - read_at > STALE_READING_SECONDS
@@ -8403,12 +8587,23 @@ def stale_reading(saved: dict[str, Any], failed: dict[str, Any], stamp: int) -> 
 
 def apply_stale_readings(good_readings: dict[str, dict[str, Any]], readings: dict[str, dict[str, Any]], stamp: int) -> None:
     """Replace each temporary failure in `readings` with its saved reading, in place. A provider that failed before
-    listing any account gets its saved accounts back, which are then added to `readings` as well."""
+    listing any account gets its saved accounts back, which are then added to `readings` as well. Limits a proxy saw
+    instead of a failed lookup give way to a newer saved reading of the same account."""
     restored: dict[str, dict[str, Any]] = {}
     for key, failed in readings.items():
         saved = good_readings.get(key, {})
+        seen = failed.get("source") == CLIPROXY_SEEN_SOURCE
+        if seen:  # A provider's summary may have been another account's when it was saved.
+            saved = good_readings.get(f"{key}@{failed.get('accountId')}", saved)
         replacement = stale_reading(saved, failed, stamp)
         if replacement is None:
+            continue
+        if seen:
+            if replacement.get("accountId") != failed.get("accountId") or saved["readAt"] <= (utc_timestamp(failed.get("readAt")) or 0):
+                continue
+            failed.pop("standIn", None)
+            failed.update({name: value for name, value in replacement.items()
+                           if name not in ("notice", "active", "accountCount", "availableCount", "liveIds")})
             continue
         accounts = failed.get("accounts")
         if accounts is None and saved.get("accountIds"):
@@ -9328,7 +9523,7 @@ def mark_computer(provider: dict[str, Any], computer: dict[str, Any]) -> dict[st
         reading["proxy" if proxy else "computer"] = {"id": computer["id"], "name": computer["host"]}
         if reading.get("message") == OMP_SIGN_IN_AGAIN:
             reading["message"] = OMP_SIGN_IN_AGAIN.replace("this computer", computer["host"])
-        if computer["status"] == "stale":
+        if computer["status"] == "stale" and reading.get("source") != CLIPROXY_SEEN_SOURCE:
             reading.update(stale=True, readAt=computer["readAt"])
         if proxy:
             continue
@@ -9363,11 +9558,18 @@ def account_email(reading: dict[str, Any]) -> str:
     return account if "@" in account else ""
 
 
+def account_key(reading: dict[str, Any]) -> str:
+    """What tells the reading's account from the provider's others: its email, and its site when it names one (KIMI_AI);
+    "" without an email."""
+    email = account_email(reading)
+    return f"{email} {reading['site']}" if email and reading.get("site") else email
+
+
 def same_proxy_account(native: dict[str, Any], entry: dict[str, Any]) -> bool:
-    """A proxy's reading of an account read elsewhere: the same email (a proxy names plans its own way), else,
-    without an email, the same limits."""
-    email = account_email(entry)
-    return account_email(native) == email if email else same_limits(native, entry)
+    """A proxy's reading of an account read elsewhere: the same email and site (a proxy names plans its own way), else,
+    when either names no email, the same limits."""
+    mine, theirs = account_key(native), account_key(entry)
+    return mine == theirs if mine and theirs else same_limits(native, entry)
 
 
 def same_key_reading(native: dict[str, Any], entry: dict[str, Any]) -> bool:
@@ -9428,7 +9630,8 @@ def merge_computer_provider(ours: dict[str, Any] | None, theirs: dict[str, Any])
         if unusable(match) and entry.get("status") == "ok" and not (entry.get("stale") and match.get("stale")):
             stand_in(match, entry)
             stood_in = True
-        elif "proxy" in entry and entry.get("status") == "error" and not unusable(match):
+        elif "proxy" in entry and not unusable(match) and (
+                entry.get("status") == "error" or entry.get("source") == CLIPROXY_SEEN_SOURCE):
             # Read fine elsewhere: the proxy's failure is a note, not the account's state.
             note = "CLIProxyAPI could not read it: " + str(entry.get("message") or "no answer.")
             match["notice"] = " ".join(part for part in (str(match.get("notice") or ""), note) if part)
@@ -9470,9 +9673,9 @@ def merge_computers(providers: list[dict[str, Any]], provider_ids: list[str], co
         # A proxy was not asked about accounts read fine here, but its live activity still names them by its ids.
         for alias in computer.get("aliases") or []:
             provider = next((row for row in providers if row.get("id") == alias["id"]), None)
-            email = account_email(alias)
-            reading = next((reading for reading in readings_of(provider) if account_email(reading) == email),
-                           None) if provider is not None and email else None
+            key = account_key(alias)
+            reading = next((reading for reading in readings_of(provider) if account_key(reading) == key),
+                           None) if provider is not None and key else None
             if reading is not None:
                 add_live_ids(reading, [alias["accountId"]])
 
@@ -9506,10 +9709,11 @@ def proxy_cache_path(state_dir: Path | None, proxy_id: str) -> Path:
 def proxy_answer(saved: Any, provider_ids: list[str]) -> dict[str, Any]:
     if not isinstance(saved, dict) or not isinstance(saved.get("providers"), list):
         raise ValueError("not a saved proxy answer")
-    wanted = set(provider_ids)
+    # Quotatank 3.2 saved the proxy's Claude accounts too; they are no longer read.
+    wanted = set(provider_ids) - {"claude"}
     return {"providers": [provider for provider in saved["providers"] if isinstance(provider, dict)
                           and provider.get("id") in wanted and isinstance(provider.get("status"), str)],
-            "detected": [item for item in saved.get("detected") or [] if item in CLIPROXY_QUOTA_PROVIDERS]}
+            "detected": [item for item in saved.get("detected") or [] if item in PROVIDER_ORDER and item != "claude"]}
 
 
 def read_proxy(proxy_id: str, url: str, key_file: Path | None, provider_ids: list[str], timeout: float,
@@ -9540,12 +9744,12 @@ def read_proxy(proxy_id: str, url: str, key_file: Path | None, provider_ids: lis
 
 
 def healthy_accounts(providers: list[dict[str, Any]]) -> dict[str, set[str]]:
-    """Provider id → emails of the accounts read fine: a proxy need not query them again."""
+    """Provider id → account_key of the accounts read fine: a proxy need not query them again."""
     healthy: dict[str, set[str]] = {}
     for provider in providers:
         for reading in readings_of(provider):
-            if reading.get("status") == "ok" and not reading.get("stale") and (email := account_email(reading)):
-                healthy.setdefault(str(provider.get("id")), set()).add(email)
+            if reading.get("status") == "ok" and not reading.get("stale") and (key := account_key(reading)):
+                healthy.setdefault(str(provider.get("id")), set()).add(key)
     return healthy
 
 

@@ -6,8 +6,15 @@ All notable changes to this project will be documented here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- **Providers with a CLIProxyAPI quota plugin are read from the proxy,** OpenCode Go for example, when Quotatank knows the provider. Claude accounts on a proxy are still not read.
+- **A Codex account on CLIProxyAPI whose lookup fails shows the limits the proxy last saw,** with the reason and their time, unless Quotatank has a newer reading.
+
 ### Fixed
 
+- **Accounts on CLIProxyAPI 8.2.0 and newer are read again.** That release removed the management API Quotatank used; it now uses the v8 one, and the old one on a proxy that does not have it.
+- **Kimi accounts signed in at kimi.ai are read from the proxy,** not only those of kimi.com.
 - **Kiro reads AWS Builder ID sign-ins.** `kiro-cli` only saves an `api.codewhisperer.profile` ARN for IAM Identity Center accounts; when no profile ARN is present, Quotatank now uses the token's region and omits `profileArn` from `GetUsageLimits`.
 
 ## 3.5.0

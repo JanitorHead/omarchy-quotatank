@@ -129,8 +129,12 @@ class ResetTests(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(json.dumps(payload).encode())
             def do_GET(self):
+                if self.path != "/v8/management/credentials":
+                    return self.send_error(404)
                 self.reply({"files": [entry]})
             def do_POST(self):
+                if self.path != "/v8/management/requests/api-call":
+                    return self.send_error(404)
                 payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 requests.append(payload)
                 data = {"available_count": 1, "credits": [credit()]}
