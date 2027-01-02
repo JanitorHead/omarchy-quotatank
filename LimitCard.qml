@@ -52,8 +52,8 @@ Item {
   readonly property var forecastSegment: model.forecastSegment
   readonly property var live: model.live
   readonly property real liveShown: model.liveShown
-  // Decimals only on a limit that is going up: on a still one they would be a ".00" that says nothing.
-  readonly property bool figureLive: root.liveFigure && root.known && !!root.forecast && root.forecast.rate > 0
+  // Decimals only while the limit goes up: on a still one they would be a ".00" that says nothing.
+  readonly property bool figureLive: root.liveFigure && root.known && model.rising
   // The live figure in hundredths, so the whole part and the decimals never disagree.
   readonly property int liveHundredths: Math.floor(Math.max(0, root.liveShown) * 100 + 1e-6)
   readonly property var verdict: UsageLogic.forecastText(root.forecast, root.clock, model.leftover)

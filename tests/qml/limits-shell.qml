@@ -363,6 +363,15 @@ ShellRoot {
     check(!ompNone.visible && find(ompNone, "ompRoutingLine-0").text === " ", "no omp account, no routing block")
     // The block stays with an ended omp account: the warning is what the user needs to see.
     check(ompEnded.visible && ompLines(ompEnded)[0] !== " ", "an ended omp account keeps the routing block visible")
+    rising.liveFigure = true
+    check(find(rising, "limitFigure").text === "70%", "a limit nobody is spending has no live decimals")
+    rising.spending = true
+    var spentWindow = rising.window
+    rising.window = session(0, 0)
+    check(find(rising, "limitFigure").text === "0%", "nor does one the spending does not reach: " + find(rising, "limitFigure").text)
+    rising.window = spentWindow
+    rising.spending = false
+    rising.liveFigure = false
     // Spending: the meter would sweep, but reduced motion keeps it still; the live figure climbs.
     rising.spending = true
     rising.readingAt = now - 50
@@ -474,7 +483,7 @@ ShellRoot {
         root.check(w.accountList.headerText === "Omarchy · switches at 95%", "the header says how logins switch")
         root.check(w.limitCards.count === 2, "the detail shows the selected login's limits")
         root.check(w.runwayVisible && w.runway.gap > 0, "both logins run out before the reset: a gap")
-        root.check(w.errorBody({ errorKind: "expired", message: "OpenCode sign-in expired. Run `opencode auth login`, then refresh." }, true) === "",
+        root.check(w.errorBody({ errorKind: "expired", message: "The Kimi Code sign-in has expired." }, true) === "",
           "beside Sign in, the card does not repeat its title or the command")
         w.selectProviderId("kimi")
         root.check(!w.runwayVisible, "a limit that lasts draws no runway")
@@ -570,6 +579,19 @@ ShellRoot {
         root.check(root.widget.limitCards.count === UsageLogic.USAGE_LIST_LIMITS.windows,
           "a card per kept limit: " + root.widget.limitCards.count)
         root.check(!root.widget.setupWanted && !root.widget.configuring, "settings carried over from before skip setup")
+        // A failure offers to sign in when that is the way out and a click does it, else to read again.
+        var failureCard = root.widget.accountList
+        while (failureCard.parent) failureCard = failureCard.parent
+        failureCard = root.find(failureCard, "providerFailure")
+        function actionFor(kind) {
+          root.widget.usageBackend.payload = Object.assign({}, root.widget.usageBackend.payload,
+            { providers: [{ id: "kimi", name: "Kimi Code", status: "error", errorKind: kind, message: "Synthetic failure.", windows: [], accounts: [] }] })
+          root.widget.selectProviderId("kimi")
+          return failureCard.actionText
+        }
+        root.check(actionFor("timeout") === "Try again", "a failed read: " + actionFor("timeout"))
+        root.check(actionFor("expired") === "Sign in", "an expired sign-in: " + actionFor("expired"))
+        root.check(actionFor("config") === "Try again", "a setup problem: " + actionFor("config"))
         // A fresh install, with a bar that saves: setup first, then Limits.
         root.fresh = Qt.createComponent(Quickshell.env("QUOTATANK_REPO_URL") + "/Panel.qml").createObject(host, {
           moduleName: "test.fresh", ipcTarget: "test.fresh", bar: savingBar, settings: {} })

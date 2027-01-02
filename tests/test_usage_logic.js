@@ -47,10 +47,21 @@ assert.equal(context.onScreen('["HNBL500080"]', mainScreen), true, "the stored J
 assert.equal(context.onScreen("[]", mainScreen), true, "the default JSON string shows the chips everywhere");
 assert.equal(context.onScreen("not json", mainScreen), true, "an unreadable value falls back to every screen");
 assert.equal(context.errorTitle({ id: "claude", name: "Claude Code", errorKind: "expired" }), "Claude Code sign-in expired");
-assert.equal(context.failureReason("OpenCode sign-in expired. Run `opencode auth login`, then refresh."), "", "the title and the button say it");
-assert.equal(context.failureReason("No kiro-cli sign-in was found. Run `kiro-cli login`."), "");
-assert.equal(context.failureReason("Kiro refused kiro-cli's token. Run `kiro-cli login` again."), "Kiro refused kiro-cli's token.", "a cause stays");
-assert.equal(context.failureReason("The saved key was rejected, and the OpenCode sign-in expired."), "The saved key was rejected, and the OpenCode sign-in expired.");
+// The backend's own messages (scripts/usage-fetch.py), beside a button that signs in.
+for (const [message, left] of [
+  ["The Kimi Code sign-in has expired.", ""],
+  ["No kiro-cli sign-in was found. Run `kiro-cli login`.", ""],
+  ["kiro-cli is not signed in. Run `kiro-cli login`.", ""],
+  ["agy is signed out. Run `agy` in a terminal to sign in, then refresh.", ""],
+  ["Claude Code's sign-in has ended. Sign in again.", ""],
+  ["Muse Code login not found. Run `muse login`.", ""],
+  ["Kiro refused kiro-cli's token. Run `kiro-cli login` again.", "Kiro refused kiro-cli's token."],
+  ["No Antigravity sign-in was found. Open Antigravity, or sign in with `agy`.", "Open Antigravity, or sign in with `agy`."],
+  ["The OpenCode account sign-in has expired. Open OpenCode to renew it, or run `opencode auth login opencode` and choose OpenCode account.",
+    "Open OpenCode to renew it, or run `opencode auth login opencode` and choose OpenCode account."],
+  ["The OpenCode account sign-in has expired, and OpenCode Go rejected the saved key.", "The OpenCode account sign-in has expired, and OpenCode Go rejected the saved key."],
+  ["", ""],
+]) assert.equal(context.failureReason(message), left, message);
 assert.equal(context.errorTitle({ id: "kiro", name: "Kiro", errorKind: "config" }), "Kiro cannot be read");
 
 const providers = [provider("claude", 72), provider("codex", 44), provider("kimi", null, "error")];
@@ -761,6 +772,7 @@ assert.equal(kimiOrder, "session,weekly,opus,extra", "shortest window first; tie
 assert.equal(context.paceShowsMark(unused), false);
 
 assert.equal(context.formatDuration(0), "0m");
+assert.equal(context.formatDuration(40), "<1m");
 assert.equal(context.formatDuration(41 * 60), "41m");
 assert.equal(context.formatDuration(2 * 3600 + 5 * 60), "2h 5m");
 assert.equal(context.formatDuration(3 * 86400 + 4 * 3600), "3d 4h");
@@ -952,6 +964,8 @@ const limitBound = { id: "openrouter", status: "ok",
   credits: { currency: "USD", spendable: 4, remaining: 50, total: 60 } };
 assert.equal(context.moneyView(limitBound, "Used").amount, 6, "a key limit holding back spending is the allowance shown");
 assert.equal(context.moneyView(limitBound, "Used").total, 10);
+assert.equal(context.moneyView(limitBound, "Used").limit, limitBound.windows[0], "and is named, so its meter is drawn once");
+assert.equal(context.moneyView(balanceBound, "Used").limit, null);
 const unknownSize = { id: "openrouter", status: "ok", windows: [], credits: { currency: "USD", spendable: 4, remaining: null } };
 assert.equal(context.moneyView(unknownSize, "Used").unit, "left", "without the allowance's size, used cannot be told");
 assert.equal(usedView.text, "$73.42", "the view carries the figure formatted in its currency");
