@@ -685,6 +685,7 @@ ShellRoot {
         root.widget.showCostSettings()
         root.formControl("customPricesSection").expanded = true
         root.widget.settingsForm.priceEditor.begin("{}")
+        root.widget.settingsForm.costModels = []
         for (var i = 0; i < 16; i++) root.widget.settingsForm.priceEditor.addPrice()
         settingsScrollCheck.restart()
       }
@@ -692,10 +693,12 @@ ShellRoot {
   }
 
   // Sixteen new rows, each revealed in turn, can keep a slow machine (software rendering in CI) busy past any fixed
-  // wait: poll until the last field is in view, for up to three seconds.
+  // wait: poll until the last field is in view, for up to three seconds. Then a scan brings models, every row grows a
+  // picker above its field, and the focused one must still be in view.
   Timer {
     id: settingsScrollCheck
     property int tries: 0
+    property bool modelsArrived: false
     interval: 100
     repeat: true
     onTriggered: {
@@ -706,6 +709,12 @@ ShellRoot {
       var point = flick ? field.mapToItem(flick, 0, 0) : null
       var shown = !!point && flick.contentY > 0 && point.y >= 0 && point.y + field.height <= flick.height
       if (!shown && ++tries < 30) return
+      if (shown && !modelsArrived) {
+        modelsArrived = true
+        tries = 0
+        root.widget.settingsForm.costModels = [{ model: "vendor/one", costUsd: 1 }, { model: "vendor/two", costUsd: null }]
+        return
+      }
       stop()
       root.assertTrue(!!flick, "settings editor is in a scrollable view")
       if (flick) {
