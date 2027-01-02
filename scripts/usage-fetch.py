@@ -481,9 +481,9 @@ def make_window(
 
 # ---------------------------------------------------------------- Claude
 # Claude's limits come from what Claude Code reports to its status line (code.claude.com/docs/en/statusline), which
-# claude-statusline.py records once the user adds it as Claude Code's `statusLine` command, and from omp. Anthropic
-# keeps subscription sign-ins to its own apps, so Quotatank sends no request to Anthropic and never opens Claude
-# Code's credentials.
+# claude-statusline.py records once the user adds it as Claude Code's `statusLine` command, from omp, and from the
+# response headers a CLIProxyAPI server already saw (claude_seen_reading). Anthropic keeps subscription sign-ins to its
+# own apps, so Quotatank sends no request to Anthropic and never opens Claude Code's credentials.
 
 CLAUDE_STATUS_HOOK = "claude-statusline.py"
 CLAUDE_STATUS_SCHEMA_VERSION = 1
@@ -7744,16 +7744,18 @@ class CliProxyClient:
 
 CLIPROXY_CODEX_HEADER = "x-codex-"
 CLIPROXY_SEEN_SOURCE = "Last response through CLIProxyAPI"
+# Not CLIPROXY_SEEN_SOURCE, which marks what stands in for a failed lookup: Claude has none.
+CLAUDE_PROXY_SOURCE = "Claude's last response through CLIProxyAPI"
 
 
-def cliproxy_observation(raw: Any) -> tuple[int, dict[str, Any]] | None:
-    """When the proxy saw a Codex response and what its headers said of the limits, or None without both."""
+def cliproxy_observation(raw: Any, prefix: str) -> tuple[int, dict[str, Any]] | None:
+    """When the proxy saw a response and what its headers under `prefix` said of the limits, or None without both."""
     signals = raw.get("signals") if isinstance(raw, dict) else None
     observed_at = utc_timestamp(raw.get("observed_at")) if isinstance(signals, dict) else None
     if observed_at is None:
         return None
-    return observed_at, {name.lower().removeprefix(CLIPROXY_CODEX_HEADER): value for name, value in signals.items()
-                         if name.lower().startswith(CLIPROXY_CODEX_HEADER)}
+    return observed_at, {name.lower().removeprefix(prefix): value for name, value in signals.items()
+                         if name.lower().startswith(prefix)}
 
 
 CODEX_WINDOW_HEADER = re.compile(r"(?:(?P<limit>.+)-)?(?P<role>primary|secondary)-used-percent")
@@ -7780,7 +7782,8 @@ def codex_seen_limits(entry: dict[str, Any], since: float) -> tuple[int, dict[st
     limits with the model limits in the last response of each model; None when no response named any. The last response
     of all may name no limits (a bare Retry-After). The headers name no banked resets, so there is no count of them."""
     models = entry.get("model_quotas")
-    rows = [cliproxy_observation(raw) for raw in (entry.get("quota"), *(models.values() if isinstance(models, dict) else ()))]
+    rows = [cliproxy_observation(raw, CLIPROXY_CODEX_HEADER)
+            for raw in (entry.get("quota"), *(models.values() if isinstance(models, dict) else ()))]
     seen = sorted((row for row in rows if row and row[0] >= since), key=lambda row: row[0], reverse=True)
     def measures(row: tuple[int, dict[str, Any]], of_account: bool) -> bool:
         return any((match := CODEX_WINDOW_HEADER.fullmatch(header)) and (match.group("limit") is None) is of_account
@@ -7815,6 +7818,60 @@ def codex_seen_limits(entry: dict[str, Any], since: float) -> tuple[int, dict[st
                        "plan": clean_message(plan or CODEX_PLAN_LABELS.get(raw_plan, raw_plan.replace("_", " ").title()))}
 
 
+def past_resets_unused(windows: list[dict[str, Any]], now: float) -> list[dict[str, Any]]:
+    """Limits seen earlier, with the ones whose reset has passed since as unused."""
+    return [dict(window, used=0.0, remaining=100.0, resetsAt=None)
+            if window["resetsAt"] is not None and window["resetsAt"] <= now else window for window in windows]
+
+
+CLIPROXY_CLAUDE_HEADER = "anthropic-ratelimit-unified-"
+# Max accounts have no 5-hour limit, and only Fable responses name the Fable one.
+CLIPROXY_CLAUDE_WINDOWS = (("5h", "session", "5-hour limit", FIVE_HOURS), ("7d", "weekly", "Weekly limit", SEVEN_DAYS),
+                           ("7d_oi", "fable-weekly", "Fable weekly", SEVEN_DAYS))
+
+
+def claude_seen_limits(raw: Any) -> tuple[int, dict[str, dict[str, Any]]] | None:
+    """When the proxy saw a Claude response, and the limits it named by row id; None when it named none."""
+    observation = cliproxy_observation(raw, CLIPROXY_CLAUDE_HEADER)
+    limits = {}
+    for part, window_id, label, seconds in CLIPROXY_CLAUDE_WINDOWS if observation else ():
+        used = number(observation[1].get(part + "-utilization"))
+        resets_at = epoch_seconds(observation[1].get(part + "-reset"))
+        if used is not None and resets_at is not None:
+            limits[window_id] = make_window(window_id, label, used * 100, resets_at, seconds)
+    return (observation[0], limits) if limits else None
+
+
+def claude_seen_reading(entry: dict[str, Any]) -> dict[str, Any]:
+    """A Claude account's limits as Anthropic named them in the last responses the proxy passed on. Nothing here sends
+    a request. Like a status line record, a reading older than CLAUDE_STATUS_FRESH_SECONDS is stale. The Fable limit
+    counts while its response is at most STALE_READING_SECONDS older than the last one with the account's own limits."""
+    kind = str(entry.get("organization_type") or "").removeprefix("claude_").replace("_", " ").title()
+    # A Team seat can have a Max tier, so the tier only tells the Max plans apart.
+    reading: dict[str, Any] = {"plan": claude_plan({"planDisplayName": "" if kind == "Max" else kind,
+                                                    "organizationRateLimitTier": entry.get("rate_limit_tier")})
+                               or claude_plan({"planDisplayName": kind})}
+    subscription = claude_account_subscription({"organizationType": entry.get("organization_type")})
+    if subscription is not None:
+        reading["subscription"] = subscription
+    models = entry.get("model_quotas")
+    rows = [claude_seen_limits(raw) for raw in (entry.get("quota"), *(models.values() if isinstance(models, dict) else ()))]
+    seen = sorted((row for row in rows if row), key=lambda row: row[0], reverse=True)
+    if not seen:
+        return {**reading, "notice": "No Claude request through the proxy has reported this account's limits yet."}
+    last_at, last = next((row for row in seen if row[1].keys() - {"fable-weekly"}), seen[0])
+    fable = next((dict(limits["fable-weekly"], seenAt=at) for at, limits in seen
+                  if "fable-weekly" in limits and last_at - at <= STALE_READING_SECONDS), None)
+    windows = [window for window_id, window in last.items() if window_id != "fable-weekly"] + ([fable] if fable else [])
+    now = time.time()
+    seen_at = min(last_at, now)
+    stamp = datetime.fromtimestamp(seen_at, timezone.utc).isoformat()
+    reading.update(windows=past_resets_unused(windows, now), fetchedAt=stamp)
+    if now - seen_at > CLAUDE_STATUS_FRESH_SECONDS:
+        reading.update(stale=True, readAt=stamp, errorKind="proxy_idle")
+    return reading
+
+
 def codex_seen_instead(entry: dict[str, Any], failed: dict[str, Any]) -> dict[str, Any]:
     """A Codex account whose lookup failed, with the limits the proxy last saw in a response it passed on: a stale
     reading from that time. `failed` itself when the proxy saw none within STALE_READING_SECONDS, or when the account
@@ -7826,9 +7883,7 @@ def codex_seen_instead(entry: dict[str, Any], failed: dict[str, Any]) -> dict[st
     if seen is None or not seen[1]["windows"]:  # A limit sent as zeros is no limit.
         return failed
     observed_at, limits = seen
-    limits["windows"] = [dict(window, used=0.0, remaining=100.0, resetsAt=None)
-                         if window["resetsAt"] is not None and window["resetsAt"] <= now else window
-                         for window in limits["windows"]]
+    limits["windows"] = past_resets_unused(limits["windows"], now)
     seen_at = datetime.fromtimestamp(min(observed_at, now), timezone.utc).isoformat()
     return {**failed, **limits, "status": "ok", "stale": True, "source": CLIPROXY_SEEN_SOURCE, "fetchedAt": seen_at, "readAt": seen_at}
 
@@ -7963,7 +8018,7 @@ def parse_antigravity_usage(payload: Any, *, untouched_is_unknown: bool = True) 
 def cliproxy_account_record(provider_id: str, entry: dict[str, Any]) -> dict[str, Any]:
     result = base_provider(provider_id)
     identity = str(entry.get("id") or entry.get("name") or entry.get("auth_index") or entry.get("authIndex") or "")
-    result.update(source="CLIProxyAPI management API", authCommand="", origin="proxy",
+    result.update(source=CLAUDE_PROXY_SOURCE if provider_id == "claude" else "CLIProxyAPI management API", authCommand="", origin="proxy",
                   accountId=hashlib.sha256((provider_id + ":" + identity).encode()).hexdigest()[:16],
                   account=clean_message(entry.get("email") or entry.get("label") or entry.get("account") or "Managed account"))
     if cliproxy_provider(entry) == "kimi-ai":
@@ -7980,6 +8035,9 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
         # `requires_sign_in` alone only says the proxy cannot renew the sign-in: it works until the token expires.
         if entry.get("renewal_state") == "expired_sign_in_required":
             raise ProviderFailure("expired", "Signed out of CLIProxyAPI. Sign in to this account again there.")
+        if provider_id == "claude":
+            result.update(claude_seen_reading(entry))
+            return result
         if timeout <= 0:
             raise ProviderFailure("timeout", "CLIProxyAPI account checks timed out.")
         if provider_id == "codex":
@@ -8041,11 +8099,12 @@ def proxy_provider_id(entry: dict[str, Any]) -> str:
 
 
 def proxy_entry_readable(entry: dict[str, Any]) -> bool:
-    """Whether the proxy can tell this account's limits, and Quotatank knows its provider. Never a Claude account, not
-    even with a quota plugin: Claude's limits come from Claude Code's status line or omp."""
+    """Whether the proxy can tell this account's limits, and Quotatank knows its provider. A Claude account is never
+    asked about, not even with a quota plugin: it has only the limits the proxy saw, which a v8 proxy lists."""
     provider_id = proxy_provider_id(entry)
-    return provider_id in CLIPROXY_QUOTA_PROVIDERS or (
-        provider_id != "claude" and provider_id in PROVIDER_ORDER and has_quota_plugin(entry))
+    if provider_id == "claude":
+        return isinstance(entry.get("quota"), dict)
+    return provider_id in CLIPROXY_QUOTA_PROVIDERS or (provider_id in PROVIDER_ORDER and has_quota_plugin(entry))
 
 
 def proxy_entry_enabled(entry: dict[str, Any]) -> bool:
@@ -8089,11 +8148,15 @@ def collect_cliproxy(provider_ids: list[str], timeout: float, address: str, key_
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             readings = list(pool.map(account, matching[:MAX_CLIPROXY_ACCOUNTS]))
         successful = [reading for reading in readings if not unusable(reading)]
-        shown = successful or [reading for reading in readings if reading["status"] == "ok"]
+        shown = [reading for reading in readings if reading["status"] == "ok"]
+
+        def rank(reading: dict[str, Any]) -> tuple[bool, bool, float]:
+            used = dynamic_window_used(reading)
+            return used is not None, not reading.get("stale"), 100 - (used or 0)
         # A rotating pool still has capacity when one account is exhausted.
         # Select by the binding window, never sum unrelated percentages.
         active = [reading for reading in readings if reading["status"] != "disabled"]
-        best = dict(max(shown, key=lambda reading: 100 - used if (used := dynamic_window_used(reading)) is not None else -1) if shown else (active or readings)[0])
+        best = dict(max(shown, key=rank) if shown else (active or readings)[0])
         best["accounts"] = readings
         best["accountCount"] = len(matching)
         best["availableCount"] = len(successful)
@@ -8439,7 +8502,7 @@ def record_history(history: dict[str, Any], readings: dict[str, dict[str, Any]],
         changed = changed or owner_changed
         for window in windows:
             sample = window_sample(window)
-            if sample is None:
+            if sample is None or stamp - (number(window.get("seenAt")) or stamp) > CLAUDE_STATUS_FRESH_SECONDS:
                 continue
             series = history["windows"].setdefault(key, {}).setdefault(sample[0], [])
             if mark_early_reset(history["resets"].setdefault(key, {}), window, series, sample[1], same_owner):
@@ -9523,8 +9586,11 @@ def mark_computer(provider: dict[str, Any], computer: dict[str, Any]) -> dict[st
         reading["proxy" if proxy else "computer"] = {"id": computer["id"], "name": computer["host"]}
         if reading.get("message") == OMP_SIGN_IN_AGAIN:
             reading["message"] = OMP_SIGN_IN_AGAIN.replace("this computer", computer["host"])
-        if computer["status"] == "stale" and reading.get("source") != CLIPROXY_SEEN_SOURCE:
-            reading.update(stale=True, readAt=computer["readAt"])
+        if computer["status"] == "stale":
+            seen = reading.get("source") in (CLIPROXY_SEEN_SOURCE, CLAUDE_PROXY_SOURCE)
+            reading.update(stale=True, readAt=(reading.get("readAt") or reading["fetchedAt"]) if seen else computer["readAt"])
+            if seen:
+                reading["windows"] = past_resets_unused(reading["windows"], time.time())
         if proxy:
             continue
         for key in ("accountId", "ompAccountId"):
@@ -9587,13 +9653,50 @@ def unusable(reading: dict[str, Any]) -> bool:
     return reading.get("status") != "ok" or bool(reading.get("stale"))
 
 
+# What these read of a Claude account is as old as the last response they saw.
+CLAUDE_PASSIVE_SOURCES = (CLAUDE_STATUS_SOURCE, CLAUDE_PROXY_SOURCE)
+
+
+def stands_in(entry: dict[str, Any], native: dict[str, Any]) -> bool:
+    """Whether another source's reading of an account replaces the preferred one. The limits a proxy saw of a Claude
+    account are as old as its last response, like a status line record: the newer of the two counts. omp asks Anthropic
+    itself, so its fresh reading stays."""
+    if entry.get("status") != "ok":
+        return False
+    if entry.get("source") != CLAUDE_PROXY_SOURCE:
+        return unusable(native) and not (entry.get("stale") and native.get("stale"))
+    if not entry.get("windows"):
+        return False
+    if native.get("status") != "ok" or not native.get("windows"):
+        return True
+    if not native.get("stale") and native.get("source") not in CLAUDE_PASSIVE_SOURCES:
+        return False
+    return (utc_timestamp(entry.get("fetchedAt")) or 0) > (utc_timestamp(native.get("readAt") or native.get("fetchedAt")) or 0)
+
+
+def add_fable_limit(native: dict[str, Any], entry: dict[str, Any]) -> bool:
+    """Give a status line reading, which never has the Fable limit, the one a proxy saw at most STALE_READING_SECONDS
+    before it. True when it did."""
+    if native.get("source") != CLAUDE_STATUS_SOURCE or native.get("status") != "ok" or entry.get("source") != CLAUDE_PROXY_SOURCE:
+        return False
+    read_at = utc_timestamp(native.get("readAt") or native.get("fetchedAt")) or 0
+    fable = [copy.deepcopy(window) for window in dict_list(entry.get("windows"))
+             if window.get("id") == "fable-weekly" and read_at - (number(window.get("seenAt")) or 0) <= STALE_READING_SECONDS]
+    native["windows"] = [*native["windows"], *fable]
+    return bool(fable)
+
+
 def stand_in(native: dict[str, Any], entry: dict[str, Any]) -> None:
     """A preferred reading that failed (or went stale) shows another source's reading of the same account, which
     names where it came from; the preferred one's failure becomes the notice. An omp that is signed out of an account
-    another source reads is no failure to mention: omp's row under Settings → Sources counts it."""
-    signed_out_omp = native.get("origin") == "omp" and native.get("errorKind") == "expired"
-    failure = native.get("message") if native.get("status") != "ok" and not signed_out_omp else ""
+    another source reads is no failure to mention: omp's row under Settings → Sources counts it. Nor is a status line
+    not set up, when a proxy has the limits it would give."""
+    unmentioned = (native.get("origin") == "omp" and native.get("errorKind") == "expired") or (
+        native.get("errorKind") == "statusline" and entry.get("source") == CLAUDE_PROXY_SOURCE)
+    failure = native.get("message") if native.get("status") != "ok" and not unmentioned else ""
     for key in READING_FIELDS:
+        if key == "plan" and not entry.get("plan"):
+            continue
         if key in entry:
             native[key] = copy.deepcopy(entry[key])
         elif key != "plan":
@@ -9617,7 +9720,7 @@ def merge_computer_provider(ours: dict[str, Any] | None, theirs: dict[str, Any])
         return theirs
     natives = readings_of(ours)
     added = []
-    stood_in = False
+    changed = False
     match_rule = same_proxy_account if "proxy" in theirs else same_account
     for entry in readings_of(theirs):
         match = next((native for native in natives if match_rule(native, entry)), None)
@@ -9627,16 +9730,18 @@ def merge_computer_provider(ours: dict[str, Any] | None, theirs: dict[str, Any])
             continue
         # Live requests there (omp on that computer, the proxy's activity) name the account by its ids there.
         add_live_ids(match, [entry.get("accountId"), entry.get("ompAccountId")])
-        if unusable(match) and entry.get("status") == "ok" and not (entry.get("stale") and match.get("stale")):
+        if stands_in(entry, match):
             stand_in(match, entry)
-            stood_in = True
+            changed = True
+        elif add_fable_limit(match, entry):
+            changed = True
         elif "proxy" in entry and not unusable(match) and (
                 entry.get("status") == "error" or entry.get("source") == CLIPROXY_SEEN_SOURCE):
             # Read fine elsewhere: the proxy's failure is a note, not the account's state.
             note = "CLIProxyAPI could not read it: " + str(entry.get("message") or "no answer.")
             match["notice"] = " ".join(part for part in (str(match.get("notice") or ""), note) if part)
-    if stood_in and "accounts" in ours:
-        # The summary is a copy of the leading account: it follows that account's stand-in.
+    if changed and "accounts" in ours:
+        # The summary is a copy of the leading account: it follows what changed there.
         lead = next((entry for entry in ours["accounts"] if entry.get("active")), ours["accounts"][0])
         for key in (*READING_FIELDS, "standIn", "notice", "stale", "readAt", "errorKind"):
             if key in lead:
@@ -9709,11 +9814,12 @@ def proxy_cache_path(state_dir: Path | None, proxy_id: str) -> Path:
 def proxy_answer(saved: Any, provider_ids: list[str]) -> dict[str, Any]:
     if not isinstance(saved, dict) or not isinstance(saved.get("providers"), list):
         raise ValueError("not a saved proxy answer")
-    # Quotatank 3.2 saved the proxy's Claude accounts too; they are no longer read.
-    wanted = set(provider_ids) - {"claude"}
-    return {"providers": [provider for provider in saved["providers"] if isinstance(provider, dict)
-                          and provider.get("id") in wanted and isinstance(provider.get("status"), str)],
-            "detected": [item for item in saved.get("detected") or [] if item in PROVIDER_ORDER and item != "claude"]}
+    wanted = set(provider_ids)
+    # Quotatank 3.2 saved Claude accounts it had asked Anthropic about; those are not shown.
+    providers = [provider for provider in saved["providers"] if isinstance(provider, dict)
+                 and provider.get("id") in wanted and isinstance(provider.get("status"), str)
+                 and (provider["id"] != "claude" or provider.get("source") == CLAUDE_PROXY_SOURCE)]
+    return {"providers": providers, "detected": [item for item in saved.get("detected") or [] if item in PROVIDER_ORDER]}
 
 
 def read_proxy(proxy_id: str, url: str, key_file: Path | None, provider_ids: list[str], timeout: float,
@@ -9744,11 +9850,14 @@ def read_proxy(proxy_id: str, url: str, key_file: Path | None, provider_ids: lis
 
 
 def healthy_accounts(providers: list[dict[str, Any]]) -> dict[str, set[str]]:
-    """Provider id → account_key of the accounts read fine: a proxy need not query them again."""
+    """Provider id → account_key of the accounts read fine: a proxy need not query them again. What a proxy saw of a Claude
+    account costs no query, so it is left out only for a reading that always wins (see stands_in)."""
     healthy: dict[str, set[str]] = {}
     for provider in providers:
         for reading in readings_of(provider):
-            if reading.get("status") == "ok" and not reading.get("stale") and (key := account_key(reading)):
+            if (not unusable(reading) and (provider.get("id") != "claude" or (
+                    reading.get("windows") and reading.get("source") not in CLAUDE_PASSIVE_SOURCES))
+                    and (key := account_key(reading))):
                 healthy.setdefault(str(provider.get("id")), set()).add(key)
     return healthy
 

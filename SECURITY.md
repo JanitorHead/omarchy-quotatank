@@ -86,9 +86,11 @@ where `XDG_CONFIG_HOME` defaults to `~/.config`). This user-provided credential
 is separate from generated state. The key is sent only to the configured
 management server, under the rule for secrets below; redirects are rejected.
 Upstream provider tokens stay on CLIProxyAPI, which substitutes `$TOKEN$` for
-quota calls and explicitly confirmed Codex banked-reset actions. Claude accounts on the proxy are not read.
+quota calls and explicitly confirmed Codex banked-reset actions. No call is made for a Claude
+account on the proxy, to Anthropic or to a quota plugin: its limits are the ones in the account list, which the
+proxy saw in the responses it passed on.
 For a provider without a quota call of its own, the proxy is asked for the answer of its quota plugin
-(`GET /v8/management/plugins/{id}/quota`), never for a Claude account.
+(`GET /v8/management/plugins/{id}/quota`).
 Management responses and account checks are bounded.
 The backend never downloads auth files or stores their raw metadata. The backend does not request client API keys or the model catalog.
 

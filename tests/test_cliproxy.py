@@ -46,17 +46,89 @@ class CliProxyTests(unittest.TestCase):
         self.assertEqual((rows, found), ([], ["kimi"]), "nothing is read for a provider that is not monitored")
         upstream.assert_not_called()
 
-    def test_a_claude_account_on_a_proxy_is_never_read(self):
-        seen = {"observed_at": "2030-03-17T17:00:00Z", "signals": {"Anthropic-Ratelimit-Unified-7d-Utilization": "0.4",
-                                                                   "Anthropic-Ratelimit-Unified-7d-Reset": "1900300000"}}
-        plugin = {"supports_quota": True, "quota_plugin_id": "claude-quota"}
-        entries = [{"provider": "claude", "auth_index": str(index), **extra}
-                   for index, extra in enumerate(({}, {"quota": seen}, plugin, {"quota": seen, **plugin}))]
+    def claude_entry(self, observed_at, shared, models=None, **extra):
+        def observation(at, limits):
+            return {"observed_at": at, "signals": {f"Anthropic-Ratelimit-Unified-{key}": value for key, value in limits.items()}}
+        return {"provider": "claude", "auth_index": "a", "email": "me@example.invalid", "rate_limit_tier": "default_claude_max_20x",
+                "organization_type": "claude_max", "quota": observation(observed_at, shared),
+                "model_quotas": {name: observation(*value) for name, value in (models or {}).items()}, **extra}
+
+    def read_claude(self, *entries, now=1900000000):
+        """The proxy's Claude result, read without any request beyond the account list."""
         with mock.patch.object(usage, "read_cliproxy_key", return_value="key"), \
-                mock.patch.object(usage.CliProxyClient, "auth_files", return_value=entries), \
+                mock.patch.object(usage.time, "time", return_value=now), \
+                mock.patch.object(usage.CliProxyClient, "auth_files", return_value=list(entries)), \
                 mock.patch.object(usage.CliProxyClient, "request") as request:
-            self.assertEqual(usage.collect_cliproxy(["claude"], 1, "https://proxy.test", Path("key")), ([], [], []))
+            rows, _found, _aliases = usage.collect_cliproxy(["claude"], 5, "https://proxy.test", Path("key"))
         request.assert_not_called()
+        return rows[0] if rows else None
+
+    def test_claude_limits_are_the_ones_the_proxy_saw_and_cause_no_request(self):
+        entry = self.claude_entry("2030-03-17T18:45:20.293873975+01:00", {
+            "5h-Utilization": "0.25", "5h-Reset": "1900010000", "7d-Utilization": "0.69", "7d-Reset": "1900300000"}, {
+            "claude-fable-5-2": ("2030-03-17T17:00:00Z", {"7d-Utilization": "0.5", "7d-Reset": "1900300000",
+                                                          "7d_oi-Utilization": "0.06", "7d_oi-Reset": "1900300000"}),
+            "claude-fable-5-1": ("2030-03-16T17:00:00Z", {"7d_oi-Utilization": "0.01", "7d_oi-Reset": "1900300000"})})
+        for extra in ({}, {"supports_quota": True, "quota_plugin_id": "claude-quota"}):
+            with self.subTest(extra=extra):
+                row = self.read_claude({**entry, **extra})
+                self.assertEqual([(window["id"], window["label"], window["used"], window["resetsAt"]) for window in row["windows"]],
+                                 [("session", "5-hour limit", 25, 1900010000), ("weekly", "Weekly limit", 69, 1900300000),
+                                  ("fable-weekly", "Fable weekly", 6, 1900300000)], "the newest figure of each limit")
+                self.assertEqual((row["status"], row["plan"], row["account"], row["source"], row.get("stale")),
+                                 ("ok", "Claude Max 20x", "me@example.invalid", usage.CLAUDE_PROXY_SOURCE, None))
+                self.assertEqual(row["subscription"], {"source": "provider", "ended": False})
+
+    def test_a_claude_account_without_a_5_hour_limit_shows_none(self):
+        row = self.read_claude(self.claude_entry("2030-03-17T17:45:00Z", {"7d-Utilization": "0.72", "7d-Reset": "1900300000"}))
+        self.assertEqual([(window["id"], window["used"]) for window in row["windows"]], [("weekly", 72)])
+        self.assertEqual((row["status"], row["notice"]), ("ok", ""))
+
+    def test_only_the_newest_claude_response_says_which_limits_the_account_has(self):
+        weekly = {"7d-Utilization": "0.2", "7d-Reset": "1900300000"}
+        before = {**weekly, "5h-Utilization": "0.9", "5h-Reset": "1900010000"}
+        fable = {"7d_oi-Utilization": "0.06", "7d_oi-Reset": "1900300000"}
+        for seen_at, ids in (("2030-03-17T10:00:00Z", ["weekly", "fable-weekly"]), ("2030-03-16T10:00:00Z", ["weekly"])):
+            row = self.read_claude(self.claude_entry("2030-03-17T17:45:00Z", weekly, {"old": (seen_at, {**before, **fable})}))
+            self.assertEqual([window["id"] for window in row["windows"]], ids, "an old Fable figure does not pass for a current one")
+
+    def test_a_claude_plan_comes_from_the_tier_or_the_account_type(self):
+        for tier, kind, plan in (("default_claude_max_5x", "claude_max", "Claude Max 5x"), ("default_claude_ai", "claude_pro", "Claude Pro"),
+                                 ("", "claude_team", "Claude Team"), ("default_claude_max_5x", "claude_team", "Claude Team"),
+                                 ("", "claude_max", "Claude Max"), ("default_claude_max_5x", None, "Claude Max 5x"), (None, None, "")):
+            entry = {**self.claude_entry("2030-03-17T17:45:00Z", {}), "rate_limit_tier": tier, "organization_type": kind}
+            self.assertEqual(self.read_claude(entry)["plan"], plan)
+
+    def test_a_claude_account_without_stored_limits_causes_no_request_either(self):
+        plugin = {"supports_quota": True, "quota_plugin_id": "claude-quota"}
+        for entry in ({"provider": "claude"}, {"provider": "claude", **plugin}, {"provider": "claude", "quota": None, **plugin}):
+            self.assertIsNone(self.read_claude(entry), "a proxy that lists no limits has none to show")
+        for quota in ({"signals": {}}, {"observed_at": "soon", "signals": {"Anthropic-Ratelimit-Unified-7d-Utilization": "0.5"}},
+                      {"observed_at": "2030-03-17T17:00:00Z", "signals": {"Anthropic-Ratelimit-Unified-7d-Utilization": "nan",
+                                                                         "Anthropic-Ratelimit-Unified-5h-Utilization": "0.5"}},
+                      {"observed_at": "2030-03-17T17:00:00Z", "signals": "none"}):
+            with self.subTest(quota=quota):
+                row = self.read_claude({"provider": "claude", "quota": quota, "model_quotas": ["odd"], **plugin})
+                self.assertEqual((row["status"], row["windows"]), ("ok", []))
+                self.assertIn("No Claude request through the proxy", row["notice"])
+
+    def test_a_claude_account_the_proxy_has_not_used_for_half_an_hour_is_idle(self):
+        limits = {"5h-Utilization": "0.9", "5h-Reset": "1899999999", "7d-Utilization": "0.4", "7d-Reset": "1900300000"}
+        for seen_at, stale in (("2030-03-17T17:20:00Z", None), ("2030-03-17T17:10:00Z", True)):
+            with self.subTest(seen_at=seen_at):
+                row = self.read_claude(self.claude_entry(seen_at, limits))
+                self.assertEqual((row.get("stale"), row.get("errorKind"), row["fetchedAt"]),
+                                 (stale, "proxy_idle" if stale else "", seen_at.replace("Z", "+00:00")))
+                self.assertEqual([(window["used"], window["resetsAt"]) for window in row["windows"]], [(0, None), (40, 1900300000)],
+                                 "a limit whose reset passed starts again")
+
+    def test_a_used_claude_account_leads_an_idle_and_an_unused_one(self):
+        def entry(index, seen_at, used):
+            return {**self.claude_entry(seen_at, {"7d-Utilization": used, "7d-Reset": "1900300000"}), "auth_index": index}
+        unused = {"provider": "claude", "auth_index": "c", "quota": {"signals": {}}}
+        idle, used = entry("a", "2030-03-17T10:00:00Z", "0.1"), entry("b", "2030-03-17T17:45:00Z", "0.8")
+        for entries, leads in (((idle, used, unused), 80), ((unused, idle), 10)):
+            self.assertEqual(self.read_claude(*entries)["windows"][0]["used"], leads)
 
     def test_a_sign_in_the_proxy_cannot_renew_is_read_while_it_works(self):
         client = mock.Mock()
@@ -184,9 +256,56 @@ class CliProxyTests(unittest.TestCase):
         self.assertFalse(usage.same_proxy_account(reading("", 1900000123), reading("me@example.com", 1900007777)))
 
     def test_claude_accounts_an_older_version_saved_from_the_proxy_are_not_shown(self):
-        saved = {"providers": [usage.base_provider("claude"), usage.base_provider("codex")], "detected": ["claude", "codex"]}
-        answer = usage.proxy_answer(saved, ["claude", "codex"])
-        self.assertEqual(([row["id"] for row in answer["providers"]], answer["detected"]), (["codex"], ["codex"]))
+        old = dict(usage.base_provider("claude"), source="CLIProxyAPI management API")
+        seen = self.read_claude(self.claude_entry("2030-03-17T17:45:00Z", {"7d-Utilization": "0.4", "7d-Reset": "1900300000"}))
+        for claude, ids in ((old, ["codex"]), (seen, ["claude", "codex"]), (None, ["codex"])):
+            saved = {"providers": [*([claude] if claude else []), usage.base_provider("codex")], "detected": ["claude", "codex"]}
+            answer = usage.proxy_answer(saved, ["claude", "codex"])
+            self.assertEqual(([row["id"] for row in answer["providers"]], answer["detected"]), (ids, ["claude", "codex"]),
+                             "the proxy still holds the account")
+
+    def test_a_claude_sign_in_the_proxy_lost_is_expired_and_one_it_cannot_renew_is_read(self):
+        limits = {"7d-Utilization": "0.4", "7d-Reset": "1900300000"}
+        for state, status, kind in (("sign_in_required", "ok", ""), ("expired_sign_in_required", "error", "expired")):
+            row = self.read_claude(self.claude_entry("2030-03-17T17:45:00Z", limits, requires_sign_in=True, renewal_state=state))
+            self.assertEqual((row["status"], row["errorKind"], len(row["windows"])), (status, kind, 1 if status == "ok" else 0))
+
+    def test_an_older_fable_figure_adds_no_history_sample(self):
+        weekly, fable = {"7d-Utilization": "0.4", "7d-Reset": "1900300000"}, {"7d_oi-Utilization": "0.06", "7d_oi-Reset": "1900300000"}
+        for at, series in (("2030-03-17T17:30:00Z", {"weekly", "fable-weekly"}), ("2030-03-17T10:00:00Z", {"weekly"})):
+            with self.subTest(at=at), tempfile.TemporaryDirectory() as temporary:
+                row = self.read_claude(self.claude_entry("2030-03-17T17:45:00Z", weekly, {"m": (at, fable)}))
+                self.assertEqual(len(row["windows"]), 2)
+                usage.update_and_attach_history([row], Path(temporary), 1900000000)
+                self.assertEqual(set(json.loads((Path(temporary) / "history.json").read_text())["windows"]["claude"]), series)
+
+    def test_claude_limits_need_no_time_left_since_they_need_no_request(self):
+        entry = self.claude_entry("2030-03-17T17:45:00Z", {"7d-Utilization": "0.4", "7d-Reset": "1900300000"})
+        with mock.patch.object(usage.time, "time", return_value=1900000000):
+            row = usage.fetch_cliproxy_account("claude", entry, mock.Mock(), 0)
+        self.assertEqual((row["status"], len(row["windows"])), ("ok", 1))
+
+    def test_a_last_claude_response_without_usable_limits_does_not_hide_the_ones_seen_before(self):
+        weekly = {"7d-Utilization": "0.4", "7d-Reset": "1900300000"}
+        for last in ({}, {"7d-Status": "rejected"}, {"7d-Utilization": "nan", "7d-Reset": "1900300000"},
+                     {"7d_oi-Utilization": "0.06", "7d_oi-Reset": "1900300000"}):
+            with self.subTest(last=last):
+                row = self.read_claude(self.claude_entry("2030-03-17T17:45:00Z", last, {"m": ("2030-03-17T17:40:00Z", weekly)}))
+                self.assertEqual((row["windows"][0]["id"], row["windows"][0]["used"], row["fetchedAt"]),
+                                 ("weekly", 40, "2030-03-17T17:40:00+00:00"))
+        row = self.read_claude(self.claude_entry("2030-03-17T17:45:00Z", last))
+        self.assertEqual([window["id"] for window in row["windows"]], ["fable-weekly"], "shown when the proxy saw no other")
+
+    def test_what_the_proxy_saw_of_claude_is_not_replaced_by_an_older_saved_reading(self):
+        now = 1900000000
+        def seen(at, used):
+            return self.read_claude(self.claude_entry(at, {"7d-Utilization": used, "7d-Reset": "1900300000"}))
+        for at, stale in (("2030-03-17T17:45:00Z", None), ("2030-03-17T17:10:00Z", True)):
+            with self.subTest(stale=stale), tempfile.TemporaryDirectory() as temporary:
+                usage.update_and_attach_history([dict(seen("2030-03-17T17:40:00Z", "0.2"))], Path(temporary), now - 120)
+                shown = seen(at, "0.4")
+                usage.update_and_attach_history([shown], Path(temporary), now)
+                self.assertEqual([(row["windows"][0]["used"], row.get("stale")) for row in (shown, *shown["accounts"])], [(40, stale)] * 2)
 
     def test_accounts_read_fine_elsewhere_are_not_queried_again(self):
         entries = [{"provider": "kimi", "auth_index": "a", "email": "Me@example.com"},
