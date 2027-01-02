@@ -215,12 +215,10 @@ assert.equal(context.accountResetLabel({ ...resetAccount, status: "disabled" }),
   assert.deepEqual(words(remote.command), [process.env.HOME + "/.cache/quotatank/claude-statusline.py",
     "--state-dir", process.env.HOME + "/.cache/quotatank/state"], "another computer runs the copy beside its readers");
 
-  const now = Date.parse("2030-01-15T12:00:00Z") / 1000;
-  const state = (statusLine, extra) => context.claudeStatusLineState({ ...provider("claude", 40), statusLine, ...extra }, hook, now);
-  assert.equal(context.claudeStatusLineState(provider("claude", 40), hook, now), null, "no sign-in to report on");
-  const reported = state({ ...absent, present: true, command: "python3 '" + hook + "'", added: true,
-    reportedAt: "2030-01-15T11:18:00Z" });
-  assert.deepEqual([reported.text, reported.tone, reported.setting], ["Claude Code reported 42 min ago", "ok", ""]);
+  const state = (statusLine, extra) => context.claudeStatusLineState({ ...provider("claude", 40), statusLine, ...extra }, hook);
+  assert.equal(context.claudeStatusLineState(provider("claude", 40), hook), null, "no sign-in to report on");
+  assert.equal(state({ ...absent, present: true, command: "python3 '" + hook + "'", added: true,
+    reportedAt: "2030-01-15T11:18:00Z" }), null, "nothing to say once it reports");
   assert.equal(state({ ...absent, present: true, command: "python3 x/claude-statusline.py", added: true }).text,
     "Waiting for Claude Code: open it and send a message.");
   const missing = state(absent);
@@ -1490,7 +1488,8 @@ console.log("Provider setup: passed");
   assert.deepEqual(plain(context.restoredChanges(ownSwitch(true), { settings: { quotaMode: "Used" } })), { quotaMode: "Used" });
   const stillOff = context.ompLocalChanges(withComputers({ ompLocal: false }), true);
   assert.deepEqual(Array.from(context.ompUsageArguments(stillOff)), ["--omp", "local"], "and switching it on here does not turn them on");
-  assert.equal(context.computersSummary(withComputers(), payload), "devbox · devbox not answering");
+  assert.equal(context.computersSummary(withComputers(), payload), "devbox not answering");
+  assert.equal(context.computersSummary(withComputers(), null), "devbox");
   assert.equal(context.computersSummary({}, null), "None");
 
   const tested = (reply) => plain(context.computerTestResult(reply, "devbox"));

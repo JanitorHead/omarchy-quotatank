@@ -18,6 +18,8 @@ Column {
   property color foreground: Commons.Color.foreground
   property color urgent: Commons.Color.urgent
   property color surface: Commons.Color.popups.background
+  // The bar this widget sits in is vertical: it has room for the icon only.
+  property bool verticalBar: false
   property string fontFamily: Style.font.family
   property string accountDetails: ""
   // The local backend's latest payload ({ providers, detected, generatedAt }) and whether a refresh
@@ -928,13 +930,18 @@ Column {
           onSaveKey: function(secret) { root.saveSourceKey(root.proxyEntry, "keeperPasswordFile", settingKey, secret) }
           onRemoveKey: root.removeSourceKey(root.proxyEntry, "keeperPasswordFile", settingKey)
         }
-        Ui.Button {
+        RemoveAction {
           objectName: "removeProxy"
+          width: parent.width
           text: "Remove proxy"
-          foreground: root.urgent
-          fontFamily: root.fontFamily
-          focusable: true
-          onClicked: root.removeSource(root.proxyEntry)
+          question: "Remove this proxy?"
+          loses: {
+            var saved = []
+            if (root.proxyEntry && root.proxyEntry.keyFile) saved.push("key")
+            if (root.proxyEntry && root.proxyEntry.keeperPasswordFile) saved.push("Keeper password")
+            return UsageLogic.joinNames(saved)
+          }
+          onConfirmed: root.removeSource(root.proxyEntry)
         }
       }
     }
@@ -948,7 +955,7 @@ Column {
       foreground: root.foreground
       fontFamily: root.fontFamily
       onRevealRequested: function(item) { root.revealRequested(item) }
-      Hint { text: "Adds their costs. A server is saved once it has a name and a URL." }
+      Hint { text: "Adds their costs." }
       Repeater {
         id: serverRepeater
         model: servers
@@ -998,7 +1005,7 @@ Column {
             label: "Connection token"
             settingKey: "t3Token_" + serverRow.serverId
             savedPath: serverRow.tokenFile
-            blockedReason: serverRow.name.trim() === "" || serverRow.url.trim() === "" ? "Enter a name and URL before saving a token." : ""
+            blockedReason: serverRow.name.trim() === "" || serverRow.url.trim() === "" ? "The server is saved once it has a name and a URL." : ""
             onSaveKey: function(secret) {
               var keys = {}, previous = {}
               keys["t3Token_" + serverRow.serverId] = secret
@@ -1019,13 +1026,13 @@ Column {
               }
             }
           }
-          Ui.Button {
+          RemoveAction {
+            objectName: "t3Remove-" + serverRow.index
+            width: parent.width
             text: "Remove server"
-            foreground: root.foreground
-            fontFamily: root.fontFamily
-            focusable: true
-            onClicked: servers.removeServer(serverRow.index)
-            onActiveFocusChanged: if (activeFocus) root.revealRequested(this)
+            question: "Remove " + (serverRow.name || "this server") + "?"
+            loses: serverRow.tokenFile !== "" ? "token" : ""
+            onConfirmed: servers.removeServer(serverRow.index)
           }
           Ui.PanelSeparator { width: parent.width; foreground: root.foreground }
         }
@@ -1270,6 +1277,20 @@ Column {
                 reading: providerRow.reading
                 needsReading: true
               }
+              UsageDisclosure {
+                id: customizeToggle
+                objectName: "customize-" + providerRow.providerId
+                readonly property string changes: root.overrideSummary(providerRow.providerId)
+                property alias expanded: customizeToggle.checked
+                visible: providerRow.on
+                width: Math.min(implicitWidth, parent.width)
+                leftPadding: 0
+                text: "Customize" + (changes ? " · " + changes : "")
+                foreground: UsageLogic.quiet(root.foreground, root.surface)
+                fontFamily: root.fontFamily
+                Accessible.name: "Customize " + providerRow.name
+                onActiveFocusChanged: if (activeFocus) root.revealRequested(customizeToggle)
+              }
             }
             Toggle {
               id: monitorSwitch
@@ -1296,83 +1317,14 @@ Column {
             }
           }
 
-          // API-key providers: the key editor sits right under the switch that needs it.
-          Column {
-            visible: providerRow.keyEditor && providerRow.on
-            width: parent.width
-            leftPadding: providerRow.indent
-            spacing: Style.spacing.md
-
-            KeyRow {
-              width: parent.width - parent.leftPadding
-              objectName: providerRow.providerId + "KeyRow"
-              label: providerRow.entry ? providerRow.entry.keyLabel : "API key"
-              settingKey: providerRow.providerId + "KeyFile"
-              hint: providerRow.entry ? UsageLogic.keyHint(providerRow.entry) : ""
-            }
-            LinkButton {
-              objectName: providerRow.providerId + "KeysLink"
-              visible: !!providerRow.entry && providerRow.entry.keysUrl !== ""
-              text: providerRow.entry ? providerRow.entry.keysLinkText : "Get a key ↗"
-              url: providerRow.entry ? providerRow.entry.keysUrl : ""
-            }
-            // No key page to link to: the hint says where the key is created.
-            Hint {
-              visible: !!providerRow.entry && providerRow.entry.keysUrl === ""
-              width: parent.width - parent.leftPadding
-              text: providerRow.entry ? providerRow.entry.signIn : ""
-            }
-            ExtraKeys {
-              width: parent.width - parent.leftPadding
-              providerId: providerRow.providerId
-              keyLabel: providerRow.entry ? providerRow.entry.keyLabel : "API key"
-            }
-          }
-
-          // Claude Code: its limits reach Quotatank only through Claude Code's status line, which the user sets up
-          // by pasting the setting shown here; Quotatank never writes Claude Code's settings.
-          Column {
-            id: claudeStatus
-            readonly property var lineState: providerRow.providerId === "claude"
-              ? UsageLogic.claudeStatusLineState(providerRow.reading, root.claudeStatusHookPath, Date.now() / 1000) : null
-            visible: providerRow.on && lineState !== null
-            width: parent.width
-            leftPadding: providerRow.indent
-            spacing: Style.spacing.sm
-
-            StatusLine {
-              objectName: "statusLine-" + providerRow.providerId
-              width: parent.width - parent.leftPadding
-              line: claudeStatus.lineState || ({ tone: "off", text: "" })
-            }
-            Hint {
-              objectName: "statusLineHint-" + providerRow.providerId
-              visible: text !== ""
-              width: parent.width - parent.leftPadding
-              text: claudeStatus.lineState ? claudeStatus.lineState.hint : ""
-            }
-            CommandBlock {
-              objectName: "statusLineSetting-" + providerRow.providerId
-              visible: command !== ""
-              width: parent.width - parent.leftPadding
-              command: claudeStatus.lineState ? claudeStatus.lineState.setting : ""
-            }
-          }
-
           // Overrides: the defaults from Menu bar and Display, changed for this provider only.
           Column {
-            visible: providerRow.on
+            visible: providerRow.on && customizeToggle.checked
             width: parent.width
             leftPadding: providerRow.indent
-            SettingsSection {
-              id: customizeSection
-              objectName: "customize-" + providerRow.providerId
+            Column {
               width: parent.width - parent.leftPadding
-              title: "Customize"
-              summary: root.overrideSummary(providerRow.providerId)
-              foreground: root.foreground
-              fontFamily: root.fontFamily
-              onRevealRequested: function(item) { root.revealRequested(item) }
+              spacing: Style.spacing.md
 
               SelectRow {
                 objectName: "quotaMode-" + providerRow.providerId
@@ -1477,7 +1429,7 @@ Column {
                     placeholder: "YYYY-MM-DD"
                     maximumLength: 10
                     source: UsageLogic.subscriptionEndOf(root.value("subscriptionEnds", "{}"), providerRow.providerId, accountGroup.accountId)
-                    visible: accountGroup.reportedEnd === ""
+                    visible: accountGroup.reportedEnd === "" && !providerRow.money
                     validate: function (text) { return (text === "" || UsageLogic.calendarDayNumber(text) !== null) ? "" : "Use a real date as YYYY-MM-DD" }
                     onApplied: function(text) {
                       root.set("subscriptionEnds", UsageLogic.setSubscriptionEnds(
@@ -1509,6 +1461,69 @@ Column {
                 visible: providerRow.accountCount >= 2
                 text: "Hidden accounts stay signed in."
               }
+            }
+          }
+
+          // API-key providers: the key editor sits under the switch that needs it.
+          Column {
+            visible: providerRow.keyEditor && providerRow.on
+            width: parent.width
+            leftPadding: providerRow.indent
+            spacing: Style.spacing.md
+
+            KeyRow {
+              width: parent.width - parent.leftPadding
+              objectName: providerRow.providerId + "KeyRow"
+              label: providerRow.entry ? providerRow.entry.keyLabel : "API key"
+              settingKey: providerRow.providerId + "KeyFile"
+              hint: providerRow.entry ? UsageLogic.keyHint(providerRow.entry) : ""
+            }
+            LinkButton {
+              objectName: providerRow.providerId + "KeysLink"
+              visible: !!providerRow.entry && providerRow.entry.keysUrl !== ""
+              text: providerRow.entry ? providerRow.entry.keysLinkText : "Get a key ↗"
+              url: providerRow.entry ? providerRow.entry.keysUrl : ""
+            }
+            // No key page to link to: the hint says where the key is created.
+            Hint {
+              visible: !!providerRow.entry && providerRow.entry.keysUrl === ""
+              width: parent.width - parent.leftPadding
+              text: providerRow.entry ? providerRow.entry.signIn : ""
+            }
+            ExtraKeys {
+              width: parent.width - parent.leftPadding
+              providerId: providerRow.providerId
+              keyLabel: providerRow.entry ? providerRow.entry.keyLabel : "API key"
+            }
+          }
+
+          // Claude Code: its limits reach Quotatank only through Claude Code's status line, which the user sets up
+          // by pasting the setting shown here; Quotatank never writes Claude Code's settings.
+          Column {
+            id: claudeStatus
+            readonly property var lineState: providerRow.providerId === "claude"
+              ? UsageLogic.claudeStatusLineState(providerRow.reading, root.claudeStatusHookPath) : null
+            visible: providerRow.on && lineState !== null
+            width: parent.width
+            leftPadding: providerRow.indent
+            spacing: Style.spacing.sm
+
+            StatusLine {
+              objectName: "statusLine-" + providerRow.providerId
+              width: parent.width - parent.leftPadding
+              line: claudeStatus.lineState || ({ tone: "off", text: "" })
+            }
+            Hint {
+              objectName: "statusLineHint-" + providerRow.providerId
+              visible: text !== ""
+              width: parent.width - parent.leftPadding
+              text: claudeStatus.lineState ? claudeStatus.lineState.hint : ""
+            }
+            CommandBlock {
+              objectName: "statusLineSetting-" + providerRow.providerId
+              visible: command !== ""
+              width: parent.width - parent.leftPadding
+              command: claudeStatus.lineState ? claudeStatus.lineState.setting : ""
             }
           }
         }
@@ -1594,7 +1609,10 @@ Column {
       value: String(root.value("barDisplayMode", "Percentages"))
       onChanged: function(next) { root.set("barDisplayMode", next) }
     }
-    Hint { text: "Vertical bars always show the icon." }
+    Hint {
+      visible: root.verticalBar && root.percentageDisplay
+      text: "This bar is vertical, so it shows the icon."
+    }
 
     Column {
       visible: root.percentageDisplay
@@ -2897,7 +2915,7 @@ Column {
         id: removeButton
         objectName: keyRow.objectName + "Remove"
         text: "Remove"
-        foreground: root.foreground
+        foreground: root.urgent
         fontFamily: root.fontFamily
         fontSize: Style.font.bodySmall
         focusable: true
@@ -3010,7 +3028,7 @@ Column {
           id: extraRemove
           objectName: extra.providerId + "ExtraRemove-" + extraRow.index
           text: "Remove"
-          foreground: root.foreground
+          foreground: root.urgent
           fontFamily: root.fontFamily
           fontSize: Style.font.bodySmall
           focusable: true
@@ -3320,6 +3338,66 @@ Column {
     Hint { visible: backup.found !== null; text: "The current settings and keys are backed up first, with the same passphrase." }
   }
 
+  // Removes something from Settings. When a saved secret goes with it (`loses` names it) the button asks first, in place.
+  component RemoveAction: Column {
+    id: removeAction
+    property string text: "Remove"
+    property string question: ""
+    property string loses: ""
+    property bool confirming: false
+    signal confirmed()
+    spacing: Style.spacing.md
+
+    Ui.Button {
+      id: removeButton
+      objectName: removeAction.objectName + "Button"
+      visible: !removeAction.confirming
+      text: removeAction.text
+      foreground: root.urgent
+      fontFamily: root.fontFamily
+      focusable: true
+      onClicked: {
+        if (removeAction.loses === "") { removeAction.confirmed(); return }
+        removeAction.confirming = true
+        Qt.callLater(function() { cancelRemoveButton.forceActiveFocus() })
+      }
+      onActiveFocusChanged: if (activeFocus) root.revealRequested(removeButton)
+    }
+    Column {
+      visible: removeAction.confirming
+      width: parent.width
+      spacing: Style.spacing.md
+      Label { text: removeAction.question; font.bold: true }
+      Hint { text: "This also deletes its saved " + removeAction.loses + "." }
+      Row {
+        spacing: Style.spacing.md
+        Ui.Button {
+          id: cancelRemoveButton
+          objectName: removeAction.objectName + "Cancel"
+          text: "Cancel"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          focusable: true
+          onClicked: {
+            removeAction.confirming = false
+            Qt.callLater(function() { removeButton.forceActiveFocus() })
+          }
+          onActiveFocusChanged: if (activeFocus) root.revealRequested(cancelRemoveButton)
+        }
+        Ui.Button {
+          id: confirmRemoveButton
+          objectName: removeAction.objectName + "Confirm"
+          text: "Remove"
+          bordered: true
+          foreground: root.urgent
+          fontFamily: root.fontFamily
+          focusable: true
+          onClicked: { removeAction.confirming = false; removeAction.confirmed() }
+          onActiveFocusChanged: if (activeFocus) root.revealRequested(confirmRemoveButton)
+        }
+      }
+    }
+  }
   component LinkButton: Ui.Button {
     id: linkButton
     property string url: ""

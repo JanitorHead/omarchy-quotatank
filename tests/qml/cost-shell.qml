@@ -304,7 +304,7 @@ ShellRoot {
         root.check(root.find(root.overview, "costModel-9") === null, "collapsing releases model rows")
         root.check(root.find(root.form, "costSource-remote").text.indexOf("Unavailable") >= 0, "source diagnostics are available in Costs settings")
         var before = root.saves
-        root.check(root.form.priceError !== "" && root.saves === root.savesBeforeBlankRow, "a blank added row is explained and not saved")
+        root.check(root.form.priceError === "" && root.saves === root.savesBeforeBlankRow, "a blank added row is neither a mistake nor saved")
         // Editing is saved as it happens, so typing must neither steal focus to
         // the field the row still owes nor rebuild the rows under the cursor.
         var blankRow = root.find(root.form, "costModel-1")
@@ -313,6 +313,7 @@ ShellRoot {
         root.edit("costModel-1", "mini")
         root.check(root.find(root.form, "costModel-1") === blankRow, "an edit keeps the same field object")
         root.check(root.find(root.form, "costModel-1").text === "mini", "typing a model ID keeps every keystroke")
+        root.check(root.form.priceError !== "", "a model without its prices is explained")
         // The picker fills the field with an exact id from the costs view, the ones
         // without a price first; the field stays the source of truth for anything else.
         var choices = root.form.priceEditor.modelChoices

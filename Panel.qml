@@ -1900,6 +1900,7 @@ Ui.Panel {
             foreground: root.foreground
             urgent: root.urgent
             surface: root.surface
+            verticalBar: !!(root.bar && root.bar.vertical)
             fontFamily: root.fontFamily
             accountDetails: root.accountTooltip(root.provider)
             usagePayload: backend.payload

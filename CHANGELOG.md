@@ -15,6 +15,9 @@ All notable changes to this project will be documented here. The format follows
 - **On track, also when a limit is nearly full but lasts.** The headline repeated the percentage its tile and card show; now it says when that limit resets.
 - **The runway shows only when an account runs out before the reset.**
 - **Less said twice.** An expired sign-in is its title and a **Sign in** button, an OpenRouter spending limit that holds the balance back has one meter, and **Live figure** adds decimals only to a limit that is going up.
+- **Settings is calmer.** **Customize** sits under each provider's name, Claude Code's card speaks only while its status line needs setting up, and a computer that doesn't answer is named first. Prepaid providers no longer ask when their subscription ends.
+- **Removing a proxy or a T3 server asks first** when its saved key, password or token goes with it. Every **Remove** is red.
+- A new custom price is not called a mistake before anything is typed.
 
 ### Fixed
 

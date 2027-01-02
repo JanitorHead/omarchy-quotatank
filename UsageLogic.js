@@ -1525,18 +1525,16 @@ function claudeStatusLineSetting(statusLine, hookPath, remote) {
   return line.present === true ? member : "{\n  " + member.replace(/\n/g, "\n  ") + "\n}"
 }
 
-// What the Claude Code card says about the status line: { text, tone, hint, setting }, null for a reading that has
-// no Claude Code sign-in to report on. `nowSeconds` dates the last report.
-function claudeStatusLineState(reading, hookPath, nowSeconds) {
+// What is left to do about Claude Code's status line: { text, tone, hint, setting }. Null once it reports, and for a
+// reading that has no Claude Code sign-in to report on.
+function claudeStatusLineState(reading, hookPath) {
   var line = reading && reading.statusLine && typeof reading.statusLine === "object" ? reading.statusLine : null
   if (!line) return null
   var computer = readingComputer(reading)
   var where = computer ? " on " + String(computer.name || "another computer") : ""
   if (line.added === true) {
-    var reported = Date.parse(String(line.reportedAt || "")) / 1000
-    return { tone: "ok", hint: "", setting: "", text: isFinite(reported)
-      ? "Claude Code" + where + " reported " + barAgoText(Number(nowSeconds) - reported) + " ago"
-      : "Waiting for Claude Code" + where + ": open it and send a message." }
+    if (isFinite(Date.parse(String(line.reportedAt || "")))) return null
+    return { tone: "ok", hint: "", setting: "", text: "Waiting for Claude Code" + where + ": open it and send a message." }
   }
   var file = "~/.claude/settings.json" + where
   var hint = "Claude Code reports a subscription's limits only to its status line. "
@@ -2310,6 +2308,8 @@ function encodeCostPrices(rows) {
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i]
     var model = String(row.model || "").trim()
+    // A row just added, with nothing in it yet, is not a mistake.
+    if (!model && fields.every(function(field) { return String(row[field] === undefined ? "" : row[field]).trim() === "" })) continue
     if (!model || model.length > 256 || /[\x00-\x1f]/.test(model))
       throw costPriceError("Enter a model ID of 1–256 characters for custom price " + (i + 1) + ".", i, "modelId")
     if (Object.prototype.hasOwnProperty.call(result, model))
@@ -2973,8 +2973,9 @@ function computersSummary(settings, payload) {
     var state = computerState(payload, entry.id)
     return state && state.status !== "ok"
   })
-  var names = entries.map(function(entry) { return entry.host }).join(", ")
-  return names + (silent.length ? " · " + joinNames(silent.map(function(entry) { return entry.host })) + " not answering" : "")
+  // The one that needs attention is the news; the list below names them all.
+  if (silent.length) return joinNames(silent.map(function(entry) { return entry.host })) + " not answering"
+  return entries.map(function(entry) { return entry.host }).join(", ")
 }
 
 // ---- 1.9 QmlSettings ----
