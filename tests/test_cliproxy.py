@@ -169,8 +169,13 @@ class CliProxyTests(unittest.TestCase):
         self.assertEqual([call.args[1] for call in lookup.call_args_list], ["https://api.kimi.ai/coding/v1/usages"])
         self.assertEqual(len(aliases), 1)
         native = dict(usage.base_provider("kimi"), account="me@example.com")
-        self.assertFalse(usage.same_proxy_account(native, rows[0]["accounts"][0]))
+        theirs = dict(rows[0]["accounts"][0], account="me@example.com")
+        self.assertFalse(usage.same_proxy_account(native, theirs))
         self.assertTrue(usage.same_proxy_account(native, dict(native)))
+        # A local Kimi Code signed in at kimi.ai (KIMI_CODE_BASE_URL) is that account.
+        local = dict(native, status="ok", site="kimi.ai")
+        self.assertTrue(usage.same_proxy_account(local, theirs))
+        self.assertEqual(usage.healthy_accounts([local]), {"kimi": {"me@example.com kimi.ai"}})
 
     def test_an_account_named_by_email_only_on_the_proxy_is_matched_by_its_limits(self):
         def reading(account, resets_at):
@@ -328,6 +333,15 @@ class CliProxyTests(unittest.TestCase):
         row = self.read_codex(bare, {"gpt-a": {"observed_at": "2030-03-17T17:40:00Z", "signals": self.codex_signals()}})
         self.assertEqual((row["status"], row["readAt"]), ("ok", "2030-03-17T17:40:00+00:00"))
         self.assertEqual([window["used"] for window in row["windows"]], [42, 39])
+        lengths = {name: value for name, value in self.codex_signals().items() if "Used" not in name}
+        row = self.read_codex({"observed_at": "2030-03-17T17:45:00Z", "signals": lengths})
+        self.assertEqual((row["status"], row["windows"]), ("error", []), "a length and a reset without a figure is no limit")
+
+    def test_a_model_limit_is_shown_when_the_proxy_saw_no_other(self):
+        row = self.read_codex({"observed_at": "2030-03-17T17:45:00Z", "signals": {
+            "X-Codex-Bengalfox-Limit-Name": "Spark", "X-Codex-Bengalfox-Primary-Used-Percent": "70",
+            "X-Codex-Bengalfox-Primary-Window-Minutes": "300"}})
+        self.assertEqual([(window["label"], window["used"]) for window in row["windows"]], [("Spark · 5-hour limit", 70)])
 
     def test_a_failed_codex_lookup_stays_an_error_without_limits_the_proxy_saw(self):
         for quota in (None, "odd", {"signals": {}}, {"observed_at": "soon", "signals": self.codex_signals()},

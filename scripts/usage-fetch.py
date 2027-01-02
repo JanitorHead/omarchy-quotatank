@@ -1332,6 +1332,8 @@ def kimi_credentials_path() -> Path:
 
 
 KIMI_DEFAULT_BASE_URL = "https://api.kimi.com/coding/v1"
+# kimi.ai has its own accounts: one there is not the kimi.com account with the same email. Its readings name it in `site`.
+KIMI_AI = "kimi.ai"
 
 
 def kimi_api_base() -> str:
@@ -1400,6 +1402,8 @@ def fetch_kimi(timeout: float) -> dict[str, Any]:
         windows=windows,
         credits=credits,
     )
+    if urllib.parse.urlsplit(base_url).hostname == "api." + KIMI_AI:
+        result["site"] = KIMI_AI
     if not windows and credits is None:
         result["notice"] = "Kimi returned no active usage limits."
     return result
@@ -7772,13 +7776,17 @@ def cliproxy_codex_limit(observed_at: int, signals: dict[str, Any], limit: str) 
 
 
 def codex_seen_limits(entry: dict[str, Any], since: float) -> tuple[int, dict[str, Any]] | None:
-    """When the proxy last saw the account's own limits after `since`, and those limits with the model limits in the
-    last response of each model; None when no response named any. The last response of all may name no limits (a bare
-    Retry-After). The headers name no banked resets, so there is no count of them."""
+    """When the proxy last saw the account's own limits after `since` (or a model's, when it saw no other), and those
+    limits with the model limits in the last response of each model; None when no response named any. The last response
+    of all may name no limits (a bare Retry-After). The headers name no banked resets, so there is no count of them."""
     models = entry.get("model_quotas")
     rows = [cliproxy_observation(raw) for raw in (entry.get("quota"), *(models.values() if isinstance(models, dict) else ()))]
     seen = sorted((row for row in rows if row and row[0] >= since), key=lambda row: row[0], reverse=True)
-    latest = next((row for row in seen if cliproxy_codex_limit(*row, "")), None)
+    def measures(row: tuple[int, dict[str, Any]], of_account: bool) -> bool:
+        return any((match := CODEX_WINDOW_HEADER.fullmatch(header)) and (match.group("limit") is None) is of_account
+                   and number(used) is not None for header, used in row[1].items())
+
+    latest = next((row for of_account in (True, False) for row in seen if measures(row, of_account)), None)
     if latest is None:
         return None
     claims = entry.get("id_token") if isinstance(entry.get("id_token"), dict) else {}
@@ -7815,7 +7823,7 @@ def codex_seen_instead(entry: dict[str, Any], failed: dict[str, Any]) -> dict[st
     if failed.get("errorKind") not in STALE_READING_ERROR_KINDS | {"malformed"}:
         return failed
     seen = codex_seen_limits(entry, now - STALE_READING_SECONDS)
-    if seen is None:
+    if seen is None or not seen[1]["windows"]:  # A limit sent as zeros is no limit.
         return failed
     observed_at, limits = seen
     limits["windows"] = [dict(window, used=0.0, remaining=100.0, resetsAt=None)
@@ -7963,10 +7971,6 @@ def cliproxy_account_record(provider_id: str, entry: dict[str, Any]) -> dict[str
     return result
 
 
-# kimi.ai has its own accounts: one there is not the kimi.com account with the same email.
-KIMI_AI = "kimi.ai"
-
-
 def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliProxyClient, timeout: float) -> dict[str, Any]:
     result = cliproxy_account_record(provider_id, entry)
     if entry.get("disabled") is True or entry.get("status") == "disabled":
@@ -8053,8 +8057,8 @@ def collect_cliproxy(provider_ids: list[str], timeout: float, address: str, key_
                      ) -> tuple[list[dict[str, Any]], list[str], list[dict[str, str]]]:
     """The proxy's accounts for `provider_ids` (one result per provider it has accounts for, each listed under
     `accounts`), the providers it has a working account for, and the accounts it was not asked about: an account
-    `healthy` names (provider id → emails read fine from another source this refresh) is not queried again, but
-    its id on the proxy is returned (`{"id", "accountId", "account"}`), since the proxy's live activity names it
+    `healthy` names (provider id → account_key read fine from another source this refresh) is not queried again, but
+    its id on the proxy is returned (`{"id", "accountId", "account"}`, and `site`), since the proxy's live activity names it
     so. Raises ProviderFailure when the proxy cannot be listed."""
     deadline = time.monotonic() + timeout
     client = CliProxyClient(address, read_cliproxy_key(key_path))
@@ -8065,13 +8069,13 @@ def collect_cliproxy(provider_ids: list[str], timeout: float, address: str, key_
     wanted = [provider_id for provider_id in provider_ids if provider_id in held]
 
     def skipped(entry: dict[str, Any], provider_id: str) -> bool:
-        return cliproxy_provider(entry) != "kimi-ai" and account_email({"account": entry.get("email")}) in skip.get(provider_id, set())
+        return account_key(dict(cliproxy_account_record(provider_id, entry), account=entry.get("email"))) in skip.get(provider_id, set())
 
     aliases = []
     for entry in entries:
         if (provider_id := proxy_provider_id(entry)) in wanted and skipped(entry, provider_id):
             record = cliproxy_account_record(provider_id, entry)
-            aliases.append({"id": provider_id, "accountId": record["accountId"], "account": record["account"]})
+            aliases.append({key: record[key] for key in ("id", "accountId", "account", "site") if key in record})
 
     def fetch(provider_id: str) -> dict[str, Any] | None:
         matching = [entry for entry in entries if proxy_provider_id(entry) == provider_id
@@ -9554,13 +9558,18 @@ def account_email(reading: dict[str, Any]) -> str:
     return account if "@" in account else ""
 
 
+def account_key(reading: dict[str, Any]) -> str:
+    """What tells the reading's account from the provider's others: its email, and its site when it names one (KIMI_AI);
+    "" without an email."""
+    email = account_email(reading)
+    return f"{email} {reading['site']}" if email and reading.get("site") else email
+
+
 def same_proxy_account(native: dict[str, Any], entry: dict[str, Any]) -> bool:
-    """A proxy's reading of an account read elsewhere: the same email (a proxy names plans its own way), else, when
-    either names no email or they are of different sites (KIMI_AI), the same limits."""
-    email, other = account_email(entry), account_email(native)
-    if email and other and entry.get("site") == native.get("site"):
-        return email == other
-    return same_limits(native, entry)
+    """A proxy's reading of an account read elsewhere: the same email and site (a proxy names plans its own way), else,
+    when either names no email, the same limits."""
+    mine, theirs = account_key(native), account_key(entry)
+    return mine == theirs if mine and theirs else same_limits(native, entry)
 
 
 def same_key_reading(native: dict[str, Any], entry: dict[str, Any]) -> bool:
@@ -9664,9 +9673,9 @@ def merge_computers(providers: list[dict[str, Any]], provider_ids: list[str], co
         # A proxy was not asked about accounts read fine here, but its live activity still names them by its ids.
         for alias in computer.get("aliases") or []:
             provider = next((row for row in providers if row.get("id") == alias["id"]), None)
-            email = account_email(alias)
-            reading = next((reading for reading in readings_of(provider) if account_email(reading) == email),
-                           None) if provider is not None and email else None
+            key = account_key(alias)
+            reading = next((reading for reading in readings_of(provider) if account_key(reading) == key),
+                           None) if provider is not None and key else None
             if reading is not None:
                 add_live_ids(reading, [alias["accountId"]])
 
@@ -9735,12 +9744,12 @@ def read_proxy(proxy_id: str, url: str, key_file: Path | None, provider_ids: lis
 
 
 def healthy_accounts(providers: list[dict[str, Any]]) -> dict[str, set[str]]:
-    """Provider id → emails of the accounts read fine: a proxy need not query them again."""
+    """Provider id → account_key of the accounts read fine: a proxy need not query them again."""
     healthy: dict[str, set[str]] = {}
     for provider in providers:
         for reading in readings_of(provider):
-            if reading.get("status") == "ok" and not reading.get("stale") and (email := account_email(reading)):
-                healthy.setdefault(str(provider.get("id")), set()).add(email)
+            if reading.get("status") == "ok" and not reading.get("stale") and (key := account_key(reading)):
+                healthy.setdefault(str(provider.get("id")), set()).add(key)
     return healthy
 
 
