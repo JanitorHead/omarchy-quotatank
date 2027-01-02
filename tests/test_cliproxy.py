@@ -46,6 +46,18 @@ class CliProxyTests(unittest.TestCase):
         self.assertEqual((rows, found), ([], ["kimi"]), "nothing is read for a provider that is not monitored")
         upstream.assert_not_called()
 
+    def test_a_claude_account_on_a_proxy_is_never_read(self):
+        seen = {"observed_at": "2030-03-17T17:00:00Z", "signals": {"Anthropic-Ratelimit-Unified-7d-Utilization": "0.4",
+                                                                   "Anthropic-Ratelimit-Unified-7d-Reset": "1900300000"}}
+        plugin = {"supports_quota": True, "quota_plugin_id": "claude-quota"}
+        entries = [{"provider": "claude", "auth_index": str(index), **extra}
+                   for index, extra in enumerate(({}, {"quota": seen}, plugin, {"quota": seen, **plugin}))]
+        with mock.patch.object(usage, "read_cliproxy_key", return_value="key"), \
+                mock.patch.object(usage.CliProxyClient, "auth_files", return_value=entries), \
+                mock.patch.object(usage.CliProxyClient, "request") as request:
+            self.assertEqual(usage.collect_cliproxy(["claude"], 1, "https://proxy.test", Path("key")), ([], [], []))
+        request.assert_not_called()
+
     def test_an_account_signed_out_of_the_proxy_shows_no_limits_and_causes_no_request(self):
         for provider_id in usage.CLIPROXY_QUOTA_PROVIDERS:
             with self.subTest(provider=provider_id):
@@ -55,6 +67,55 @@ class CliProxyTests(unittest.TestCase):
                 self.assertEqual((row["status"], row["errorKind"], row["windows"]), ("error", "expired", []))
                 self.assertEqual(client.mock_calls, [])
 
+    def read_plugin(self, answer, provider="opencode-go"):
+        entry = {"provider": provider, "auth_index": "a b", "supports_quota": True, "quota_plugin_id": "go/plugin", "quota": {"signals": {}}}
+        client = mock.Mock()
+        client.request.return_value = answer
+        row = usage.fetch_cliproxy_account(usage.proxy_provider_id(entry), entry, client, 2)
+        self.assertEqual([call.args[0] for call in client.request.call_args_list], ["plugins/go%2Fplugin/quota?auth_index=a+b"])
+        client.usage.assert_not_called()
+        return row
+
+    def test_any_account_with_a_quota_plugin_is_read_through_the_proxys_quota_endpoint(self):
+        row = self.read_plugin({"subscription": {"plan": "Go"}, "groups": [{"displayName": "OpenCode Go", "buckets": [
+            {"window": "rolling", "remainingFraction": 0.75, "resetTime": "2030-01-01T00:00:00Z"},
+            {"window": "weekly", "remaining_fraction": 0, "reset_time": "2030-01-02T00:00:00Z"},
+            {"window": "on_demand", "remainingFraction": 1}]}]})
+        self.assertEqual((row["id"], row["status"], row["plan"]), ("opencode", "ok", "Go"))
+        self.assertEqual([(window["id"], window["label"], window["used"], window["resetsAt"], window["windowSeconds"]) for window in row["windows"]],
+                         [("session", "5-hour limit", 25, 1893456000, usage.FIVE_HOURS),
+                          ("weekly", "Weekly limit", 100, 1893542400, usage.SEVEN_DAYS), ("on-demand", "On demand", 0, None, None)])
+
+    def test_quota_plugin_groups_keep_their_limits_apart(self):
+        bucket = {"window": "weekly", "remainingFraction": 0.5}
+        row = self.read_plugin({"groups": [{"displayName": "Pro", "buckets": [bucket, bucket]}, {"displayName": "Flash", "buckets": [bucket]}]},
+                               provider="gemini-cli")
+        self.assertEqual([(window["id"], window["label"]) for window in row["windows"]],
+                         [("pro-weekly", "Pro · Weekly limit"), ("pro-weekly-2", "Pro · Weekly limit"), ("flash-weekly", "Flash · Weekly limit")])
+
+    def test_a_quota_plugin_answer_without_usable_limits_shows_none(self):
+        for answer in ({}, {"groups": "odd"}, {"groups": [None, {"buckets": [7, {"window": "weekly"}, {"window": "weekly", "remainingFraction": 7},
+                                                                              {"window": "weekly", "remainingFraction": "nan"}]}]}):
+            with self.subTest(answer=answer):
+                row = self.read_plugin(answer)
+                self.assertEqual((row["status"], row["windows"]), ("ok", []))
+                self.assertIn("no subscription limits", row["notice"])
+        self.assertEqual(self.read_plugin([])["errorKind"], "malformed")
+
+    def test_accounts_with_a_lookup_use_it_even_with_a_quota_plugin(self):
+        for provider, answer in (("codex", fixture("cliproxy-codex-usage.json")), ("kimi", {"usage": {"used": 1, "limit": 4}}),
+                                 ("antigravity", {"groups": [{"displayName": "Gemini", "buckets": [
+                                     {"bucketId": "g", "window": "weekly", "remainingFraction": 0.5}]}]})):
+            with self.subTest(provider=provider):
+                client = mock.Mock()
+                client.usage.return_value = answer
+                entry = {"provider": provider, "auth_index": "a", "chatgpt_account_id": "account", "project_id": "project",
+                         "supports_quota": True, "quota_plugin_id": "p"}
+                row = usage.fetch_cliproxy_account(provider, entry, client, 2)
+                client.request.assert_not_called()
+                client.usage.assert_called_once()
+                self.assertEqual((row["status"], row.get("stale"), bool(row["windows"])), ("ok", None, True))
+
     def test_kimi_ai_accounts_are_looked_up_at_their_own_host(self):
         for provider, host in (("kimi", "api.kimi.com"), ("kimi-ai", "api.kimi.ai")):
             client = mock.Mock()
@@ -63,6 +124,16 @@ class CliProxyTests(unittest.TestCase):
             row = usage.fetch_cliproxy_account(usage.proxy_provider_id(entry), entry, client, 2)
             self.assertEqual((row["id"], row["windows"][0]["used"]), ("kimi", 25))
             self.assertEqual(client.usage.call_args.args[1], f"https://{host}/coding/v1/usages")
+
+    def test_a_proxy_adds_every_provider_quotatank_knows_that_has_a_quota_plugin(self):
+        plugin = {"supports_quota": True, "quota_plugin_id": "p"}
+        entries = [{"provider": "opencode-go", "auth_index": "a", **plugin}, {"provider": "xai", "auth_index": "b", **plugin},
+                   {"provider": "gemini-cli", "auth_index": "c"}, {"provider": "unheard-of", "auth_index": "d", **plugin}]
+        with mock.patch.object(usage, "read_cliproxy_key", return_value="key"), \
+                mock.patch.object(usage.CliProxyClient, "auth_files", return_value=entries), \
+                mock.patch.object(usage.CliProxyClient, "request", return_value={"groups": []}):
+            rows, found, _aliases = usage.collect_cliproxy(["opencode", "gemini", "grok"], 1, "https://proxy.test", Path("key"))
+        self.assertEqual(([row["id"] for row in rows], found), (["opencode", "grok"], ["grok", "opencode"]))
 
     def test_accounts_read_fine_elsewhere_are_not_queried_again(self):
         entries = [{"provider": "kimi", "auth_index": "a", "email": "Me@example.com"},

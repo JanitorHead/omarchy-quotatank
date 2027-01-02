@@ -210,8 +210,7 @@ MAX_CODEX_RPC_LINE_BYTES = 2 * 1024 * 1024
 CODEX_RPC_READ_BYTES = 64 * 1024
 MAX_CLIPROXY_ACCOUNTS = 32
 MAX_CLIPROXY_PROVIDERS = 32
-# Managed account types whose quota CLIProxyAPI can look up; other providers are listed as unsupported. Claude is not
-# one: only Claude Code may read a Claude subscription's limits, so Quotatank reads them from its status line.
+# The providers whose quota CLIProxyAPI can look up without a quota plugin.
 CLIPROXY_QUOTA_PROVIDERS = ("codex", "kimi", "antigravity")
 
 
@@ -7739,6 +7738,43 @@ class CliProxyClient:
             raise ProviderFailure("malformed", "The managed provider returned unreadable usage data.") from None
 
 
+# The names quota plugins give the usual limits -> row id, label and length. Others keep their own name.
+CLIPROXY_PLUGIN_WINDOWS = {
+    **dict.fromkeys(("5h", "five_hour", "session"), ("session", "5-hour limit", FIVE_HOURS)),
+    **dict.fromkeys(("7d", "seven_day", "weekly"), ("weekly", "Weekly limit", SEVEN_DAYS)),
+    "monthly": ("monthly", "Monthly limit", THIRTY_DAYS)}
+
+
+def has_quota_plugin(entry: dict[str, Any]) -> bool:
+    return entry.get("supports_quota") is True and isinstance(entry.get("quota_plugin_id"), str) and bool(entry["quota_plugin_id"])
+
+
+def parse_cliproxy_plugin(provider_id: str, payload: Any) -> tuple[list[dict[str, Any]], str]:
+    """The limits and plan in the answer every quota plugin of CLIProxyAPI gives (QuotaFetchResponse in its SDK)."""
+    if not isinstance(payload, dict):
+        raise ProviderFailure("malformed", "The proxy's quota plugin returned an unexpected answer.")
+    names = {**CLIPROXY_PLUGIN_WINDOWS, **({row[0]: row[1:] for row in OPENCODE_WINDOWS} if provider_id == "opencode" else {})}
+    groups = dict_list(payload.get("groups"))
+    windows: list[dict[str, Any]] = []
+    taken: dict[str, int] = {}
+    for group in groups:
+        title = clean_message(group.get("displayName") or group.get("display_name") or "") if len(groups) > 1 else ""
+        for bucket in dict_list(group.get("buckets")):
+            left = number(bucket.get("remainingFraction", bucket.get("remaining_fraction")))
+            if left is None or not 0 <= left <= 1:
+                continue
+            raw = clean_message(bucket.get("window") or "")
+            window_id, label, seconds = names.get(raw.lower()) or (raw, raw.replace("_", " ").capitalize() or "Limit", None)
+            window_id = re.sub(r"[^a-z0-9]+", "-", f"{title} {window_id}".lower()).strip("-") or "limit"
+            taken[window_id] = taken.get(window_id, 0) + 1
+            if taken[window_id] > 1:
+                window_id += f"-{taken[window_id]}"
+            windows.append(make_window(window_id, f"{title} · {label}" if title else label, 100 * (1 - left),
+                                       bucket.get("resetTime") or bucket.get("reset_time"), seconds))
+    subscription = payload.get("subscription") if isinstance(payload.get("subscription"), dict) else {}
+    return windows, str(subscription.get("tierName") or subscription.get("tier_name") or subscription.get("plan") or "")
+
+
 def parse_cliproxy_codex(payload: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str]:
     if not isinstance(payload, dict):
         raise ProviderFailure("malformed", "Codex returned an unexpected usage payload.")
@@ -7861,6 +7897,12 @@ def fetch_cliproxy_account(provider_id: str, entry: dict[str, Any], client: CliP
             host = "api.kimi.ai" if cliproxy_provider(entry) == "kimi-ai" else "api.kimi.com"
             payload = client.usage(entry, f"https://{host}/coding/v1/usages", {}, timeout)
             windows, credits, plan = parse_kimi_usage(payload)
+        elif provider_id != "antigravity":
+            index = str(entry.get("auth_index") or entry.get("authIndex") or "")
+            windows, plan = parse_cliproxy_plugin(provider_id, client.request(
+                f"plugins/{urllib.parse.quote(entry['quota_plugin_id'], safe='')}/quota?{urllib.parse.urlencode({'auth_index': index})}",
+                timeout))
+            credits = None
         else:
             project = entry.get("project_id")
             if not isinstance(project, str) or not project:
@@ -7888,12 +7930,20 @@ def cliproxy_provider(entry: dict[str, Any]) -> str:
 
 
 # CLIProxyAPI's provider names that are not Quotatank's ids.
-CLIPROXY_PROVIDER_IDS = {"kimi-ai": "kimi"}
+CLIPROXY_PROVIDER_IDS = {"gemini-cli": "gemini", "kimi-ai": "kimi", "opencode-go": "opencode", "xai": "grok"}
 
 
 def proxy_provider_id(entry: dict[str, Any]) -> str:
     """Quotatank's id for the provider of a proxy account."""
     return CLIPROXY_PROVIDER_IDS.get(cliproxy_provider(entry), cliproxy_provider(entry))
+
+
+def proxy_entry_readable(entry: dict[str, Any]) -> bool:
+    """Whether the proxy can tell this account's limits, and Quotatank knows its provider. Never a Claude account, not
+    even with a quota plugin: Claude's limits come from Claude Code's status line or omp."""
+    provider_id = proxy_provider_id(entry)
+    return provider_id in CLIPROXY_QUOTA_PROVIDERS or (
+        provider_id != "claude" and provider_id in PROVIDER_ORDER and has_quota_plugin(entry))
 
 
 def proxy_entry_enabled(entry: dict[str, Any]) -> bool:
@@ -7910,10 +7960,11 @@ def collect_cliproxy(provider_ids: list[str], timeout: float, address: str, key_
     so. Raises ProviderFailure when the proxy cannot be listed."""
     deadline = time.monotonic() + timeout
     client = CliProxyClient(address, read_cliproxy_key(key_path))
-    entries = [entry for entry in client.auth_files(timeout) if proxy_provider_id(entry) in CLIPROXY_QUOTA_PROVIDERS]
+    entries = [entry for entry in client.auth_files(timeout) if proxy_entry_readable(entry)]
     found = sorted({proxy_provider_id(entry) for entry in entries if proxy_entry_enabled(entry)})
     skip = healthy or {}
-    wanted = [provider_id for provider_id in provider_ids if provider_id in CLIPROXY_QUOTA_PROVIDERS]
+    held = {proxy_provider_id(entry) for entry in entries}
+    wanted = [provider_id for provider_id in provider_ids if provider_id in held]
 
     def skipped(entry: dict[str, Any], provider_id: str) -> bool:
         return account_email({"account": entry.get("email")}) in skip.get(provider_id, set())
@@ -9538,7 +9589,7 @@ def proxy_answer(saved: Any, provider_ids: list[str]) -> dict[str, Any]:
     wanted = set(provider_ids)
     return {"providers": [provider for provider in saved["providers"] if isinstance(provider, dict)
                           and provider.get("id") in wanted and isinstance(provider.get("status"), str)],
-            "detected": [item for item in saved.get("detected") or [] if item in CLIPROXY_QUOTA_PROVIDERS]}
+            "detected": [item for item in saved.get("detected") or [] if item in PROVIDER_ORDER]}
 
 
 def read_proxy(proxy_id: str, url: str, key_file: Path | None, provider_ids: list[str], timeout: float,

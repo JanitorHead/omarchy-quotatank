@@ -33,10 +33,11 @@ class ActivityTests(unittest.TestCase):
                          activity.usage.cliproxy_account_record("codex", ENTRIES[0])["accountId"])
 
     def test_activity_names_accounts_as_the_limits_do(self):
-        entry = {**ENTRIES[0], "provider": "kimi-ai"}
-        row = activity.normalize_activity([entry], {"identities": [{**ROWS[0], "provider": "kimi-ai"}]})[0]
-        self.assertEqual((row["id"], row["accountId"]),
-                         ("kimi", activity.usage.cliproxy_account_record("kimi", entry)["accountId"]))
+        for name, provider in (("opencode-go", "opencode"), ("kimi-ai", "kimi"), ("xai", "grok")):
+            entry = {**ENTRIES[0], "provider": name}
+            row = activity.normalize_activity([entry], {"identities": [{**ROWS[0], "provider": name}]})[0]
+            self.assertEqual((row["id"], row["accountId"]),
+                             (provider, activity.usage.cliproxy_account_record(provider, entry)["accountId"]))
 
     def test_unknown_deleted_and_other_provider_identities_cannot_select_an_account(self):
         for change in ({"identity": "unmatched"}, {"is_deleted": True}, {"provider": "claude"},
